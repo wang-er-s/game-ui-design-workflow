@@ -1,0 +1,97 @@
+[
+  {
+    "id": "endless", "title": "无尽模式 · HUD 与双角色",
+    "source": "specs/bridge-tails-island-hop/assets/pages/gameplay-endless-refinement-v1.png",
+    "scene": "Keep the three grassy islands, wooden bridges, yellow arrival platform, wooden paw gate, palm tree, ocean, clouds and distant islands. Remove both the Shiba captain and the small gray kitten only from their masked positions. Keep the bright cyan daylight and camera identical.",
+    "layers": [
+      {"id":"coins-bar","label":"金币底板","kind":"plate","body":[75,43,269,85],"tone":"cream","radius":42},
+      {"id":"coin","label":"金币图标","kind":"native","body":[40,40,87,87],"crop":[34,32,101,105],"detail":"gold circular paw coin; remove adjacent digits and cream counter"},
+      {"id":"plus","label":"增加金币图标","kind":"native","body":[272,59,50,51],"crop":[263,48,69,70],"detail":"green beveled plus-sign control, with no cream counter background"},
+      {"id":"island-bar","label":"岛屿编号底板","kind":"plate","body":[374,35,361,100],"tone":"cream","radius":49},
+      {"id":"settings-button","label":"设置按钮底板","kind":"plate","body":[890,29,136,128],"tone":"blue","radius":39},
+      {"id":"gear","label":"设置齿轮","kind":"native","body":[917,49,84,83],"crop":[905,40,108,103],"detail":"white settings gear with a truly transparent center hole; remove the blue square button"},
+      {"id":"captain","label":"柴犬船长","kind":"native","body":[204,857,226,292],"crop":[191,844,254,319],"size":"1024x1536","detail":"one happy full-body Shiba captain, exact standing pose, cap, neckerchief, all paws and curled tail; no island, grass, palm tree or ground"},
+      {"id":"kitten","label":"终点小猫","kind":"native","body":[717,379,98,128],"crop":[706,367,118,154],"detail":"one gray-and-white sitting kitten with red neckerchief, exact face and pose; no yellow platform, wooden gate or grass"},
+      {"id":"start-button","label":"开始按钮底板","kind":"plate","body":[213,1462,655,169],"tone":"blue","radius":82},
+      {"id":"banner","label":"底部广告底板","kind":"plate","body":[30,1736,1020,159],"tone":"cream","radius":46}
+    ],
+    "texts": [
+      {"id":"coins","text":"1250","rect":[130,54,134,64],"color":"#13566a"},
+      {"id":"island","text":"岛屿 12","rect":[439,48,232,73],"color":"#13566a"},
+      {"id":"start","text":"Tap to Start","rect":[299,1496,492,103],"color":"#ffffff"},
+      {"id":"banner-label","text":"Banner","rect":[413,1781,280,79],"color":"#13566a"}
+    ],
+    "removal": [[25,25,330,119],[361,24,387,126],[878,18,162,151],[191,844,254,319],[706,367,118,154],[192,1446,699,207],[15,1722,1049,184]]
+  },
+  {
+    "id": "settings", "title": "局内设置 · 弹窗与独立控件",
+    "source": "specs/bridge-tails-island-hop/assets/pages/settings-gameplay-refinement-v2.png",
+    "scene": "Keep the dimmed gameplay scene exactly: ocean, islands, wooden bridge, gate, sitting gray kitten, and lower Shiba captain. Keep the original dark overlay exposure; do not brighten it. Remove the cream settings popup and all HUD controls only where masked. Reconstruct the bridge and island naturally beneath the popup.",
+    "layers": [
+      {"id":"coins-bar","label":"金币底板","kind":"plate","body":[67,53,231,77],"tone":"cream","radius":38,"brightness":0.72},
+      {"id":"coin","label":"金币图标","kind":"native","body":[40,49,78,79],"crop":[31,40,94,97],"detail":"gold paw coin, preserving the original dimmed exposure; remove adjacent numbers and cream counter"},
+      {"id":"plus","label":"增加金币图标","kind":"native","body":[236,67,46,46],"crop":[227,58,64,63],"detail":"green plus-sign icon, preserving the original dimmed exposure; remove the cream counter"},
+      {"id":"level-bar","label":"关卡编号底板","kind":"plate","body":[339,37,382,109],"tone":"cream","radius":47,"brightness":0.72},
+      {"id":"settings-button","label":"设置按钮底板","kind":"plate","body":[908,34,122,116],"tone":"blue","radius":37,"brightness":0.70},
+      {"id":"gear","label":"设置齿轮","kind":"native","body":[932,54,73,72],"crop":[924,45,90,92],"detail":"white settings gear with transparent center hole and original dimmed exposure; remove blue button background"},
+      {"id":"progress-track","label":"进度条底板","kind":"plate","body":[114,179,851,84],"tone":"cream","radius":41,"brightness":0.72},
+      {"id":"progress-fill","label":"进度填充","kind":"progress","body":[133,198,223,44],"brightness":0.70},
+      {"id":"progress-captain","label":"进度条船长头像","kind":"native","body":[314,168,62,84],"crop":[305,157,81,108],"detail":"small Shiba captain bust marker, cap and blue scarf, exact front-facing pose and dimmed exposure; remove progress bar"},
+      {"id":"finish-flag","label":"进度条终点旗","kind":"native","body":[884,185,58,65],"crop":[876,177,75,82],"detail":"small black-and-white checkered finish flag with dark pole, original dimmed exposure; no cream bar"},
+      {"id":"panel","label":"设置空面板与叶片装饰","kind":"native","body":[28,621,1031,752],"crop":[14,609,1053,777],"size":"1536x1024","detail":"ONLY the complete cream rounded settings panel frame, including its raised blank header strip, all leaf clusters and grassy lower rim. Keep its silhouette, thickness, material and lighting exactly. The inside must be clean blank cream. REMOVE all text, the close button and X, all three colored toggle squares, all icons, all labels, and both lower colored buttons. No remaining embossed text or button ghosts. The outside is transparent; interior stays opaque cream"},
+      {"id":"close","label":"关闭按钮与叉号","kind":"native","body":[883,665,129,127],"crop":[871,654,153,151],"detail":"round cream close button with the brown X glyph as graphical icon, full rim and shadow; keep the X, remove the surrounding panel"},
+      {"id":"music-button","label":"音乐开关底板","kind":"plate","body":[146,842,219,194],"tone":"lime","radius":53},
+      {"id":"music-icon","label":"音乐图标","kind":"native","body":[191,876,126,124],"crop":[181,865,146,146],"detail":"white musical note with thin dark green outline, exact silhouette; remove green square button"},
+      {"id":"sound-button","label":"音效开关底板","kind":"plate","body":[432,842,218,194],"tone":"lime","radius":53},
+      {"id":"sound-icon","label":"音效图标","kind":"native","body":[470,883,140,109],"crop":[459,871,162,133],"detail":"white loudspeaker and two curved sound waves with thin green outline; remove the green square button"},
+      {"id":"vibration-button","label":"振动开关底板","kind":"plate","body":[718,842,221,194],"tone":"brown","radius":53},
+      {"id":"vibration-icon","label":"振动关闭图标","kind":"native","body":[745,866,172,146],"crop":[733,854,196,170],"detail":"white phone with vibration zigzags and diagonal red disabled slash. Keep all four parts as one icon, exact silhouette; remove brown square button"},
+      {"id":"home-button","label":"主页按钮底板","kind":"plate","body":[159,1152,365,140],"tone":"blue","radius":45},
+      {"id":"back-button","label":"返回按钮底板","kind":"plate","body":[572,1153,365,141],"tone":"lime","radius":44},
+      {"id":"banner","label":"底部广告底板","kind":"plate","body":[62,1735,957,143],"tone":"cream","radius":40,"brightness":0.72}
+    ],
+    "texts": [
+      {"id":"coins","text":"1250","rect":[120,60,111,55],"color":"#13566a"},
+      {"id":"level","text":"Level 2","rect":[395,48,271,79],"color":"#13566a"},
+      {"id":"heading","text":"设置","rect":[445,691,194,96],"color":"#6d3e22"},
+      {"id":"music","text":"音乐","rect":[192,1046,129,71],"color":"#6d3e22"},
+      {"id":"sound","text":"音效","rect":[479,1046,124,71],"color":"#6d3e22"},
+      {"id":"vibration","text":"振动","rect":[769,1046,121,71],"color":"#6d3e22"},
+      {"id":"home","text":"主页","rect":[266,1177,157,85],"color":"#ffffff"},
+      {"id":"back","text":"返回","rect":[679,1182,149,80],"color":"#ffffff"},
+      {"id":"banner-label","text":"Banner","rect":[427,1776,225,68],"color":"#13566a"}
+    ],
+    "removal": [[26,36,285,108],[325,25,410,135],[894,22,148,143],[100,153,878,122],[14,609,1053,777],[48,1721,985,170]]
+  },
+  {
+    "id": "failure", "title": "失败结算 · 大角色与奖励区",
+    "source": "specs/bridge-tails-island-hop/assets/pages/result-failure-refinement-v1.png",
+    "scene": "Keep the tropical failure scene, island grass, paw sign, palm tree, broken wooden bridge, ocean, distant islands and original moody dark blue sky. Remove the sad Shiba dog only in its masked region and reconstruct grass behind it. Do not brighten the environment. Preserve the visible broken bridge and island composition.",
+    "layers": [
+      {"id":"coins-bar","label":"金币底板","kind":"plate","body":[69,44,253,82],"tone":"cream","radius":40,"brightness":0.55},
+      {"id":"coin-hud","label":"顶部金币图标","kind":"native","body":[41,43,80,83],"crop":[33,34,96,101],"detail":"gold paw coin with the source's dark dimmed HUD exposure; remove adjacent digits and cream counter"},
+      {"id":"plus","label":"增加金币图标","kind":"native","body":[257,58,45,49],"crop":[247,49,65,68],"detail":"green plus-sign icon with source's dark dimmed HUD exposure; remove the cream counter"},
+      {"id":"settings-button","label":"设置按钮底板","kind":"plate","body":[915,31,129,116],"tone":"blue","radius":37,"brightness":0.45},
+      {"id":"gear","label":"设置齿轮","kind":"native","body":[941,52,75,74],"crop":[932,43,93,92],"detail":"dimmed settings gear, preserve the source exposure and truly transparent center hole; remove blue button"},
+      {"id":"progress-track","label":"进度条底板","kind":"plate","body":[188,385,706,85],"tone":"cream","radius":42},
+      {"id":"progress-fill","label":"进度填充","kind":"progress","body":[210,399,408,53]},
+      {"id":"finish-flag","label":"终点旗","kind":"native","body":[812,391,54,65],"crop":[803,382,73,84],"detail":"black-and-white checkered finish flag and dark pole; remove cream progress bar"},
+      {"id":"captain","label":"失落的柴犬船长","kind":"native","body":[168,524,503,535],"crop":[154,510,531,565],"size":"1024x1536","detail":"one complete sad seated Shiba captain with drooping eyebrows, mouth, cap, neckerchief, curled tail and all paws. Match the exact sad expression, seated pose, full silhouette and proportions. Remove grass, sign, island, bridge and ground; do not redesign or cheer up the character"},
+      {"id":"reward-coin","label":"金币奖励图标","kind":"native","body":[254,1210,112,111],"crop":[244,1200,132,132],"detail":"bright gold paw coin; remove the adjacent +48 text and ocean"},
+      {"id":"energy-icon","label":"体力消耗图标","kind":"native","body":[612,1211,85,109],"crop":[602,1201,105,129],"detail":"bright blue energy bolt, exact orientation and bevel; remove the adjacent -1 text and ocean"},
+      {"id":"home-button","label":"主页按钮底板","kind":"plate","body":[50,1374,486,213],"tone":"orange","radius":71},
+      {"id":"retry-button","label":"重试按钮底板","kind":"plate","body":[556,1374,476,213],"tone":"lime","radius":70},
+      {"id":"banner","label":"底部广告底板","kind":"plate","body":[42,1658,999,175],"tone":"cream","radius":52}
+    ],
+    "texts": [
+      {"id":"coins","text":"1250","rect":[128,56,122,58],"color":"#12485e"},
+      {"id":"level","text":"Level 2","rect":[370,33,343,94],"color":"#07394c"},
+      {"id":"heading","text":"营救失败！","rect":[117,150,845,233],"color":"#ffd33a"},
+      {"id":"coin-value","text":"+48","rect":[373,1224,149,79],"color":"#fff9e7"},
+      {"id":"energy-value","text":"-1","rect":[720,1226,97,77],"color":"#fff9e7"},
+      {"id":"home","text":"主页","rect":[199,1419,195,121],"color":"#ffffff"},
+      {"id":"retry","text":"重试","rect":[690,1419,210,121],"color":"#ffffff"}
+    ],
+    "removal": [[25,29,310,111],[358,20,368,120],[902,18,155,144],[105,137,870,253],[174,375,734,110],[154,510,531,565],[240,1197,297,138],[598,1198,229,139],[35,1360,511,242],[542,1360,504,242],[27,1643,1026,203]]
+  }
+]

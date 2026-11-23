@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "source_sha256": "94d3b0166729ba3703a807a2a9e341480e7b9521f50041abeed998f7ec630148",
+  "size": [1080, 1920],
+  "policy": "Fixed-position source-preserving reconstruction. Foreground groups retain original text and baked edge colors; these are not general-purpose clean alpha assets.",
+  "layers": [
+    {"id": "settings", "label": "设置", "bbox": [32, 18, 150, 150], "radius": 34, "source_regions": ["p00-settings-control-2"]},
+    {"id": "stamina", "label": "体力：5/5", "bbox": [210, 28, 369, 127], "radius": 57, "source_regions": ["p00-currency-capsule-3", "p00-energy-icon-4"]},
+    {"id": "coins", "label": "金币：1250", "bbox": [596, 22, 400, 135], "radius": 57, "source_regions": ["p00-currency-capsule-5", "p00-coin-icon-6"]},
+    {"id": "brand-theme", "label": "BRIDGE TAILS · ISLAND HOP · 绿野群岛", "bbox": [125, 151, 835, 319], "shapes": [[132, 151, 820, 249, 54], [355, 353, 370, 117, 42]], "source_regions": ["p00-game-logo-7", "p00-theme-label-backplate-8"]},
+    {"id": "captain", "label": "柴犬船长", "bbox": [320, 465, 440, 485], "shapes": [[446, 468, 278, 290, 55], [350, 625, 113, 150, 38], [365, 705, 337, 240, 48], [330, 874, 383, 76, 38]], "source_regions": ["p00-shiba-captain-standing-9"]},
+    {"id": "change", "label": "更换角色", "bbox": [360, 950, 367, 127], "radius": 57, "source_regions": ["p00-button-pill-blue-10"]},
+    {"id": "endless", "label": "无尽模式", "bbox": [27, 1080, 518, 185], "radius": 59, "source_regions": ["p00-button-pill-orange-11"]},
+    {"id": "level", "label": "关卡模式：Level 2", "bbox": [550, 1080, 506, 185], "radius": 59, "source_regions": ["p00-button-pill-green-12"]},
+    {"id": "upgrade-energy", "label": "初始能量 · Lv.2 · +1 · 200金币", "bbox": [20, 1266, 342, 459], "radius": 46, "source_regions": ["p00-upgrade-card-frame-13", "p00-upgrade-energy-icon-14", "p00-price-capsule-15", "region-001"]},
+    {"id": "upgrade-aim", "label": "敏锐感知 · Lv.2 · +5% · 200金币", "bbox": [370, 1266, 342, 459], "radius": 46, "source_regions": ["p00-upgrade-card-frame-16", "p00-upgrade-perfect-icon-17", "p00-price-capsule-18", "region-002"]},
+    {"id": "upgrade-income", "label": "招财领导 · Lv.2 · +5% · 200金币", "bbox": [719, 1266, 343, 459], "radius": 46, "source_regions": ["p00-upgrade-card-frame-19", "p00-upgrade-income-icon-20", "p00-price-capsule-21", "region-003"]},
+    {"id": "banner", "label": "Banner", "bbox": [20, 1727, 1044, 181], "radius": 51, "source_regions": [], "annotation_note": "The original region list omits the visible bottom Banner; added from the source screenshot."}
+  ],
+  "tiles": [
+    {"id": "upper", "crop": [0, 0, 1080, 1080], "apply": [0, 0, 1080, 950]},
+    {"id": "lower", "crop": [0, 840, 1080, 1920], "apply": [0, 950, 1080, 1920]}
+  ],
+  "generation": {"size": "1024x1024", "quality": "low", "backend": "images", "n": 1},
+  "prompts": {
+    "upper": "Restore only the empty illustrated environment behind the masked foreground objects in this game screenshot. Remove every UI panel, settings button, resource bar, coin, text, logo, green title plaque, the entire dog captain including hat and scarf and its shadow, and the blue change button where present. Continue the original clear blue sky, soft clouds, tropical ocean, grass and sand naturally through those masked regions. Keep the palm tree, paw sign, rocks, foliage, flowers, dock, distant island, horizon, viewpoint, colors and lighting at their original positions wherever unmasked. The removed dog must reveal believable empty grassy island; the removed logo and HUD must reveal sky. Do not invent a new animal, UI, letters, symbols, panel, pedestal or decoration. Produce a complete opaque environment. The mask is the only allowed editing region; preserve all other pixels as closely as possible.",
+    "lower": "Restore only the empty environment behind the masked foreground UI in this game screenshot. Remove the blue change button, orange endless-mode button, green Level 2 button, all three cream upgrade cards including every icon, number, coin and button, and the cream Banner panel. Continue the original turquoise water and smooth cyan lower-page background seamlessly through their masked regions. If masked parts of the dog are visible at the top, remove those dog parts too and fill with the original grass. Keep the visible island, palm, grass, rocks, flowers, dock, water ripples, colors and lighting wherever unmasked. Do not add cards, text, symbols, game objects, dark patches, checkerboards or transparency. The result is an empty, complete opaque background plate, not a redesigned interface. Only masked areas may be changed."
+  }
+}

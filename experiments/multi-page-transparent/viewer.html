@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>多页面透明组件验证</title>
+<style>
+:root{color-scheme:light;--ink:#19354a;--muted:#526777;--line:#dce5eb;--accent:#126e9c;--tile:repeating-conic-gradient(#e0e6eb 0% 25%,#fff 0% 50%) 50%/16px 16px}
+*{box-sizing:border-box}body{margin:0;background:#f3f6f9;color:var(--ink);font:15px/1.6 system-ui,-apple-system,sans-serif}main{max-width:1240px;margin:auto;padding:26px 24px 48px}h1{font-size:25px;margin:0 0 8px}h2{font-size:17px;margin:0 0 12px}p{margin:8px 0;color:var(--muted)}button,select,a.download{font:inherit;min-height:40px;padding:7px 12px;border:1px solid #b7c8d5;border-radius:8px;background:white;color:var(--ink)}button,a.download{cursor:pointer}button:hover,a.download:hover{background:#eaf3f9}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #148bd0;outline-offset:3px}button:disabled{cursor:wait;opacity:.55}a{color:var(--accent)}input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}label{display:inline-flex;align-items:center;gap:7px}.toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 0}.status{background:#e6f2fa;border-radius:8px;padding:10px 14px;font-size:14px}.comparison{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:20px auto;max-width:980px}.panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px}.stage{position:relative;background:var(--tile);line-height:0}.stage img,.stage canvas{display:block;width:100%;height:auto}.stage .marks{position:absolute;inset:0;pointer-events:none}.hint{font-size:13px}.layers{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px}.card{border:1px solid var(--line);border-radius:10px;background:white;padding:11px;min-width:0}.card label{font-weight:600;font-size:14px}.thumb{height:124px;background:var(--tile);display:flex;align-items:center;justify-content:center;margin:10px 0;border-radius:6px}.thumb img{max-width:95%;max-height:112px;object-fit:contain}.card .actions{display:flex;align-items:center;justify-content:space-between;gap:7px}.card small{font-size:12px;color:var(--muted);display:block}.card button{font-size:13px;min-height:34px;padding:4px 9px}.card a{font-size:13px}.review-note{border-left:3px solid #d99a23;padding-left:12px}#error{color:#9d241e;font-weight:600}@media(max-width:620px){main{padding:18px 12px}.comparison{gap:8px}.panel{padding:8px}.panel h2{font-size:14px}.toolbar{gap:9px}.layers{grid-template-columns:repeat(2,minmax(0,1fr))}h1{font-size:21px}}
+</style>
+</head>
+<body><main>
+<h1>多页面透明组件验证</h1>
+<p>三个原图独立实验。右侧由空背景与透明 PNG 实时组装；文字单独排版，默认隐藏，也不计入图形误差。</p>
+<div class="toolbar"><label>页面 <select id="page"></select></label><label>组件底色 <select id="backdrop"><option value="scene">原场景</option><option value="transparent">透明棋盘</option><option value="#ffffff">白色</option><option value="#101820">深色</option><option value="#ff00a8">洋红</option><option value="#00e5db">青色</option></select></label><label><input type="checkbox" id="text">显示排版文字</label><label><input type="checkbox" id="exclusions">标记文字排除区域</label></div>
+<div id="status" class="status" role="status" aria-live="polite">正在加载图片…</div><p id="error" role="alert"></p>
+<div class="comparison">
+<section class="panel"><h2>原始页面</h2><div class="stage"><img id="source" alt="当前页面原图"><canvas class="marks" id="source-marks" width="1080" height="1920" aria-label="文字排除区域标记"></canvas></div></section>
+<section class="panel"><h2>透明图形实时重组</h2><div class="stage"><canvas id="composition" width="1080" height="1920" aria-label="当前图层的实时组合"></canvas><canvas class="marks" id="output-marks" width="1080" height="1920" aria-label="文字排除区域标记"></canvas></div></section>
+</div>
+<div class="toolbar"><button id="all">全部显示</button><button id="none">隐藏所有组件</button><button id="download">下载当前组合 PNG</button></div>
+<p class="hint">关闭全部组件可检查空背景；“单独”只显示该组件。切换深浅或高饱和底色，检查透明边缘和图标孔洞。</p>
+<h2>独立透明组件</h2><div id="layers" class="layers"></div>
+<p class="review-note">指标使用组件区域内的 RGB 平均绝对误差（MAE），排除标记文字区域。它不是视觉相似度；角色造型、面板装饰和接缝仍需逐项查看。场景树木、桥梁和岛屿属于背景。</p>
+</main>
+<script>
+'use strict';
+const PAGES=__PAGES__;
+const $=id=>document.getElementById(id);
+let active=PAGES[0], enabled=new Set(), images=new Map(), serial=0, ready=false;
+const cache=new Map();
+function image(data){if(!cache.has(data))cache.set(data,new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(new Error('图片加载失败'));img.src=data;}));return cache.get(data);}
+function labelText(ctx,region){const [x,y,w,h]=region.rect;let size=h*.8;ctx.textAlign='center';ctx.textBaseline='middle';do{ctx.font=`bold ${size}px "Arial Rounded MT Bold", "PingFang SC", sans-serif`;if(ctx.measureText(region.text).width<=w)break;size-=1;}while(size>8);ctx.fillStyle=region.color;ctx.fillText(region.text,x+w/2,y+h/2,w);}
+function draw(){if(!ready)return;const canvas=$('composition'),ctx=canvas.getContext('2d');ctx.clearRect(0,0,1080,1920);const mode=$('backdrop').value;if(mode==='scene')ctx.drawImage(images.get('background'),0,0);else if(mode!=='transparent'){ctx.fillStyle=mode;ctx.fillRect(0,0,1080,1920);}for(const layer of active.layers)if(enabled.has(layer.id))ctx.drawImage(images.get(layer.id),...layer.position);if($('text').checked)for(const region of active.texts)labelText(ctx,region);document.querySelectorAll('[data-layer]').forEach(input=>input.checked=enabled.has(input.dataset.layer));marks();}
+function marks(){for(const id of ['source-marks','output-marks']){const ctx=$(id).getContext('2d');ctx.clearRect(0,0,1080,1920);if(!$('exclusions').checked)continue;ctx.fillStyle='rgba(255,0,120,.24)';ctx.strokeStyle='#ed0068';ctx.lineWidth=3;for(const region of active.texts){const [x,y,w,h]=region.rect,p=active.text_exclusion_padding;ctx.fillRect(x-p,y-p,w+2*p,h+2*p);ctx.strokeRect(x-p,y-p,w+2*p,h+2*p);}}}
+function cards(){$('layers').replaceChildren();for(const layer of active.layers){const card=document.createElement('article');card.className='card';const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.dataset.layer=layer.id;check.checked=true;check.addEventListener('change',()=>{check.checked?enabled.add(layer.id):enabled.delete(layer.id);draw();});label.append(check,document.createTextNode(layer.label));const thumb=document.createElement('div');thumb.className='thumb';const img=document.createElement('img');img.src=layer.data;img.alt=layer.label+'透明素材';thumb.append(img);const info=document.createElement('small');info.textContent=`${layer.size.join(' × ')} px · ${layer.kind==='native'?'原生透明生图':'程序绘制'}`;const actions=document.createElement('div');actions.className='actions';const solo=document.createElement('button');solo.textContent='单独';solo.setAttribute('aria-label','单独显示'+layer.label);solo.onclick=()=>{enabled=new Set([layer.id]);$('text').checked=false;draw();};const download=document.createElement('a');download.textContent='下载 PNG';download.href=layer.data;download.download=active.id+'-'+layer.id+'.png';download.setAttribute('aria-label','下载'+layer.label+' PNG');actions.append(solo,download);card.append(label,thumb,info,actions);$('layers').append(card);}}
+async function selectPage(id){const token=++serial;ready=false;$('download').disabled=true;active=PAGES.find(page=>page.id===id);$('text').checked=false;$('status').textContent='正在加载图片…';$('error').textContent='';try{const entries=await Promise.all([['background',active.backgroundData],...active.layers.map(layer=>[layer.id,layer.data])].map(async([key,data])=>[key,await image(data)]));if(token!==serial)return;images=new Map(entries);enabled=new Set(active.layers.map(layer=>layer.id));ready=true;$('download').disabled=false;$('source').src=active.sourceData;$('source').alt=active.title+'原图';cards();draw();const report=active.report;$('status').textContent=`${active.title} · ${active.layers.length} 个图形层 · ${active.texts.length} 处文字已排除 · 图形 MAE ${report.graphics_mae_percent.toFixed(2)}%（越低越好，非相似度）`;}catch(error){$('error').textContent=error.message;$('status').textContent='加载未完成';}}
+for(const page of PAGES){const option=document.createElement('option');option.value=page.id;option.textContent=page.title;$('page').append(option);}
+$('page').onchange=()=>selectPage($('page').value);
+$('backdrop').onchange=()=>{const mode=$('backdrop').value;document.documentElement.style.setProperty('--tile',mode==='scene'||mode==='transparent'?'repeating-conic-gradient(#e0e6eb 0% 25%,#fff 0% 50%) 50%/16px 16px':mode);draw();};
+$('text').onchange=draw;$('exclusions').onchange=marks;
+$('all').onclick=()=>{enabled=new Set(active.layers.map(layer=>layer.id));draw();};
+$('none').onclick=()=>{enabled.clear();$('text').checked=false;draw();};
+$('download').onclick=()=>{const a=document.createElement('a');a.download=active.id+'-composition.png';a.href=$('composition').toDataURL('image/png');a.click();};
+selectPage(active.id);
+</script></body></html>

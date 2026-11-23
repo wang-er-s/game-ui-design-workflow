@@ -1,0 +1,7 @@
+schema_version: 1
+project_id: "{{PROJECT_ID}}"
+# New assets declare source_type and sha256 for the exact output file.
+# user-supplied: provenance; generated: prompt_path and reference_inputs [{path, sha256}].
+# derived: source_asset plus source_sha256; programmatic: generation_method.
+# Keep reference inputs inside the project so their paths and hashes can be verified.
+assets: []

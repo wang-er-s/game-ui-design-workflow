@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home · 通用质感模板＋内容清单</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#16202a;color:#eff4f5;font:15px/1.6 system-ui,"PingFang SC",sans-serif}main{max-width:1480px;margin:auto;padding:24px}h1{font-size:26px;margin:0}h2{font-size:19px}a{color:#9ee5ff}button,select{font:inherit;padding:7px 12px;color:inherit;background:#293947;border:1px solid #8aa1ad;border-radius:7px;cursor:pointer}button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #ffcf69;outline-offset:3px}.tools{position:sticky;top:0;z-index:2;display:flex;gap:12px;flex-wrap:wrap;align-items:center;background:#16202af2;padding:12px 0}.compare{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}figure{margin:0}figcaption{font-weight:700;margin-bottom:8px}canvas{display:block;width:100%;height:auto;border-radius:8px}section{margin-top:28px;border-top:1px solid #415461;padding-top:12px}.note{border-left:4px solid #ffd17b;background:#3b3430;padding:10px 14px}.meta{font-size:13px;color:#c5d6de}.detail{background:#51c8d5}body[data-bg=dark] .detail{background:#17212c}body[data-bg=light] .detail{background:#f8f4ec}body[data-bg=checker] .detail{background:repeating-conic-gradient(#d6dce0 0 25%,#f3f3f3 0 50%) 0/20px 20px}pre{white-space:pre-wrap;font-size:13px}#renderer{position:absolute;left:-10000px;width:1200px;height:900px;visibility:hidden}@media(max-width:750px){main{padding:12px}.compare{gap:7px}figcaption{font-size:12px}h1{font-size:22px}}
+</style>
+<main>
+<h1>Home · 通用质感模板＋内容清单</h1>
+<p>同样 10 件、同样原裁片和整页原图。本轮保留固定质感模板，agent 只追加移除／保留内容，不写单件美术描述。</p>
+<p class="note">下图仅展示本轮原始 PNG 的素材内容，没有叠加布局里的文字、图标、加号或价格按钮。钱袋上的 $ 按保留清单保留。青色是预览底色，原图为透明 PNG。</p>
+<p id="visual-note" class="note">已查看原始素材：7 件底板无原有文字与子组件，3 件图标独立输出。圆角、厚边和钱袋细节仍有差异；6 件返回画布尺寸不符，尚未替换正式素材。</p>
+<img src="./raw-assets-only.jpg" alt="本轮十件原始生成素材：七件空底板与三个独立图标" style="display:block;width:100%;max-width:1000px;height:auto;margin:16px auto">
+<details id="assembled"><summary>查看组装后的 Home 对比（会叠加独立文字、图标、加号和价格按钮）</summary>
+<p>左：原图；中：所选旧轮次；右：本轮素材组装效果。这里的文字和子组件来自布局，不代表它们仍在本轮底板 PNG 中。</p>
+<div class="tools"><label>对比旧版 <select id="previous"><option value="1">第 1 轮 · 逐件提示词</option><option value="2" selected>第 2 轮 · 仅通用模板</option></select></label><label>底色 <select id="bg"><option value="sea">海水色</option><option value="dark">深色</option><option value="light">浅色</option><option value="checker">棋盘格</option></select></label><label><input id="text" type="checkbox" checked>叠加布局独立文字</label><button id="toggle" type="button">右侧切换：旧版／本轮</button><a href="#details">逐件原始素材对比</a></div>
+<p id="status" role="status">加载中…</p><p id="warnings" class="meta"></p>
+<div class="compare"><figure><figcaption>原图</figcaption><canvas id="source" width="1080" height="1920"></canvas></figure><figure><figcaption id="before-label">第 2 轮 · 仅通用模板</figcaption><canvas id="before" width="1080" height="1920"></canvas></figure><figure><figcaption id="after-label">本轮 · 通用模板＋内容清单</figcaption><canvas id="after" width="1080" height="1920"></canvas></figure></div>
+</details>
+<h2>逐件原始素材对比</h2>
+<div id="details"></div><p class="meta">整页组装按主体 Alpha≥100 范围等比回映射，仅作近似预览。原始 API 文件不拉伸、不去背、不覆盖。</p>
+</main><iframe id="renderer" title="既有布局渲染器" aria-hidden="true" tabindex="-1"></iframe>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),base='../../',spec='specs/test-pnds/';
+window.roundReady=false;window.roundErrors=[];window.addEventListener('error',e=>window.roundErrors.push(e.message));
+async function json(path){const response=await fetch(path,{cache:'no-store'});if(!response.ok)throw Error(path+': '+response.status);return response.json()}
+async function image(path){const im=new Image();im.src=base+path;await im.decode();return im}
+function link(parent,label,path){const a=document.createElement('a');a.textContent=label;a.href=base+path;a.target='_blank';a.rel='noopener';parent.append(a)}
+function fit(c,im,b){const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);b=b||[0,0,im.naturalWidth,im.naturalHeight];const w=b[2]-b[0],h=b[3]-b[1],s=Math.min((c.width-24)/w,(c.height-24)/h);ctx.drawImage(im,b[0],b[1],w,h,(c.width-w*s)/2,(c.height-h*s)/2,w*s,h*s)}
+(async()=>{
+ const [report,snapshot]=await Promise.all([json('./verification.json'),json(base+spec+'references/home-material-round1/layout-before.json')]);
+ const items=report.items;
+ await Promise.all(items.map(async i=>{[i.original,i.round1,i.round2,i.candidate]=await Promise.all([image(i.reference),image(i.round1_asset),image(i.round2_asset),image(i.output)])}));
+ const frame=$('renderer');frame.src=base+spec+'references/all-remaining-v1/index.html';
+ const win=await new Promise((resolve,reject)=>{const started=Date.now(),timer=setInterval(()=>{const w=frame.contentWindow;if(w.reviewErrors?.length){clearInterval(timer);reject(Error(w.reviewErrors.join('; ')))}else if(w.reviewReady){clearInterval(timer);resolve(w)}else if(Date.now()-started>45000){clearInterval(timer);reject(Error('布局渲染器加载超时'))}},80)});
+ const live=win.reviewAPI.state.layout;live.pages=snapshot.pages;live.resources=snapshot.resources;await win.reviewAPI.selectPage('home');
+ $('source').getContext('2d').drawImage(win.document.getElementById('source'),0,0);
+ const home=win.reviewAPI.state.current,originalDraw=win.drawNode,map=new Map(items.map(i=>[i.node_id,i]));
+ for(const item of items.filter(i=>['upgrade-card','upgrade-price'].includes(i.id))){const resource=home.nodes.find(n=>n.id===item.node_id).resource_id;for(const n of home.nodes.filter(n=>n.resource_id===resource))map.set(n.id,item)}
+ let showCandidate=true;const detailRows=[];
+ function drawer(previous){return function draw(ctx,n,withText){const item=map.get(n.id);if(!item){originalDraw(ctx,n,withText);return}const round=$('previous').value,[x,y,w,h]=win.reviewAPI.rect(n),im=previous?item['round'+round]:item.candidate,b=previous?item['round'+round+'_body_bbox']:item.body_bbox,bw=b[2]-b[0],bh=b[3]-b[1],s=Math.min(w/bw,h/bh);ctx.drawImage(im,x+(w-bw*s)/2-b[0]*s,y+(h-bh*s)/2-b[1]*s,im.naturalWidth*s,im.naturalHeight*s);for(const child of home.nodes.filter(c=>c.parent_id===n.id))win.drawNode(ctx,child,withText)}}
+ const previousDraw=drawer(true),candidateDraw=drawer(false);
+ function repaint(){for(const id of ['before','after'])$(id).getContext('2d',{willReadFrequently:true});win.drawNode=previousDraw;win.reviewAPI.paint($('before'),$('text').checked,0);win.drawNode=showCandidate?candidateDraw:previousDraw;win.reviewAPI.paint($('after'),$('text').checked,0);$('before-label').textContent=$('previous').selectedOptions[0].textContent;$('after-label').textContent=showCandidate?'本轮 · 通用模板＋内容清单':'旧版（切换中）';for(const {item,canvas,caption} of detailRows){const round=$('previous').value;fit(canvas,item['round'+round],item['round'+round+'_view_bbox']);caption.textContent=$('before-label').textContent}}
+ $('previous').onchange=repaint;$('text').onchange=repaint;$('toggle').onclick=()=>{showCandidate=!showCandidate;repaint()};$('bg').onchange=()=>document.body.dataset.bg=$('bg').value;
+ for(const [index,item] of items.entries()){
+  const section=document.createElement('section');section.id=item.id;const heading=document.createElement('h2');heading.textContent=String(index+1).padStart(2,'0')+' · '+item.title;section.append(heading);
+  const row=document.createElement('div');row.className='compare';section.append(row);
+  for(const [label,im,b,isPrevious] of [['原图裁片',item.original,null,false],['旧轮次',item.round2,item.round2_view_bbox,true],['本轮',item.candidate,item.view_bbox,false]]){
+   const figure=document.createElement('figure'),caption=document.createElement('figcaption'),canvas=document.createElement('canvas');caption.textContent=label;canvas.width=510;canvas.height=item.id==='upgrade-card'?520:230;canvas.className='detail';figure.append(caption,canvas);row.append(figure);fit(canvas,im,b);if(isPrevious)detailRows.push({item,canvas,caption});
+  }
+  const scope=document.createElement('p');scope.textContent='移除：'+item.remove.join('；')+'。 保留：'+item.keep.join('；')+'。';section.append(scope);
+  const info=document.createElement('p');info.className='meta';link(info,'本轮原始 PNG',item.output);info.append(' · ');link(info,'本轮实际提示词',item.prompt);if(!item.size_matches_request)info.append(' · 返回尺寸 '+item.actual_size.join('×')+'，请求 '+item.requested_size);section.append(info);$('details').append(section);
+ }
+ repaint();$('status').textContent=items.length+' 件已加载，'+map.size+' 个实例应用本轮候选。';$('warnings').textContent=report.warnings.length?'原始返回提示：'+report.warnings.join('；'):'';
+ window.roundAPI={items,repaint,nodeCount:map.size,get candidateShown(){return showCandidate}};window.roundReady=true;
+})().catch(e=>{window.roundErrors.push(e.message);$('status').textContent='加载失败：'+e.message});
+</script></html>

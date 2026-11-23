@@ -1,0 +1,35 @@
+schema_version: 1
+project_id: "{{PROJECT_ID}}"
+screens:
+  - id: home
+    # 多界面时按确认顺序命名，如 1-主页、2-商店；id 保持稳定。
+    name: 首页
+    category: core
+    priority: must-have
+    status: planned
+    purpose: ""
+    # 本页约束只写在这里：线框来源、不可改动的内容和允许探索的范围。
+    wireframe: ""
+    fixed:
+      structure: []
+      text: []
+      functions: []
+    explore: []
+    entry_points: []
+    primary_actions: []
+    dependencies: []
+    layout:
+      top: []
+      center: []
+      bottom: []
+      floating: []
+    components: []
+    states:
+      - default
+      - loading
+      - error
+    edge_cases: []
+    data_needs: []
+    output:
+      prompt: ""
+      image: ""
