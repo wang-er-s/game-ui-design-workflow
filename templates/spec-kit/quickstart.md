@@ -25,9 +25,8 @@
 3. 锚点页默认生成 A／B／C，用户选稿后细化或直接采用并验收；其余页面默认按已选方向各生成一套，只有需要比较时才增加候选。
 4. 清单不为空时从锚点页裁出公共参考板，保存到 `assets/components/shared-ref/`，不单独确认。
 5. 其余页面按批带锚点页和参考板生成；有多个候选才单独选稿，最终页面仍需用户验收，多页可合并一次确认。
-6. 源页面确认后，由用户在选区网页逐页确认切分与公共标记后裁出参考，公共组件一批重生、自检并经人工对比审核后，再逐页分组重生、自动裁切、尺寸修整并叠回检查。技术异常按总控规则有限重试，语义歧义才问用户。
-7. agent 按原页面生成 v2 layout-draft.json，预设具名 GameObject 层级（空组、图片、文字）、九点锚点和共享九宫格资源；运行 `python3 scripts/layout_review_server.py specs/<project-id>`。在拼接网页调整 Hierarchy、Transform、文字和公共资源，保存 layout.json。
-8. 保存 layout.json，保留 /api/layout 返回的布局路径、布局与图片摘要，展示该版本并一次完成交付验收。用户明确批准后，在 approvals.yaml 的 delivery 记录中绑定交付包哈希和这份快照，再打包 PNG、manifest、layout.json 和 ZIP，更新 asset-manifest.yaml。引擎 JSON 复用该验收记录，不要求再点“确认布局”；实际内容变化后旧验收失效。
+6. 源页面确认后，执行直接拆图层 6 步 SOP：规划图层清单 → AI 原位直接拆纯背景与透明/色键前景 → `matte_extract.py --pad 0` 抠图 → `measure_layers.py` 1px 测量 → `rebuild_and_verify.py` 导出 `layers/` + `layers_1to1/` + v3 `layout.json`（含真 `9-slice` 与 `texts[]`）并产出三重验收产物与离线 `rebuilt_preview.html`（多页项目另运行 `asset_library.py --from-shared-dir` 与 `rebuild_and_verify.py --build-overview` 生成 `all_pages_overview.html`）。
+7. 向用户展示对比图与可点击离线 HTML 预览链接一次完成交付验收。用户明确批准后，按 `verification/verification_report.json` 在 `contracts/approvals.yaml` 的 `delivery` 记录绑定交付包哈希和 `layout_sha256` / `images_sha256`；按需用 `export_engine_manifest.py` 导出引擎 JSON。内容变化后旧验收失效。
 
 ## 校验
 

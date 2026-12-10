@@ -23,7 +23,7 @@ skill-name/
 
 - 最低建议版本：Python 3.9
 - CI 验证版本：Python 3.11
-- 依赖：PyYAML、Pillow
+- 依赖：PyYAML、Pillow、numpy
 
 安装：
 
@@ -39,9 +39,9 @@ python3 -m pip install -r requirements.txt
 
 - PNG：读取实际宽高和 Alpha / `tRNS` 透明信息
 - SVG：读取 `width`、`height` 或 `viewBox`
-- ZIP：雪碧图组件包检查文件格式和可解压性
-- Atlas：RGBA PNG 与 JSON regions，不旋转素材
-- 引擎交付：Godot、Unity、Cocos JSON handoff
+- ZIP：交付包检查格式、可解压性与哈希匹配
+- Atlas：基于 v3 `layout.json` 打包 RGBA PNG 与 JSON regions，不旋转素材
+- 引擎交付：Godot、Unity、Cocos、Generic JSON handoff
 
 其他格式：
 
@@ -49,11 +49,9 @@ python3 -m pip install -r requirements.txt
 - 实际尺寸与透明通道暂不检查，会产生警告
 - `--strict` 会把该警告视为错误
 
-需要严格交付时，页面优先使用 PNG，透明控件使用 PNG 或 SVG。
+需要严格交付时，页面与透明控件统一使用 PNG（SVG 仅作按需矢量化图标参考）。
 
-雪碧图自动拆分支持透明背景和近似纯色背景。复杂渐变背景、元素遮挡或粘连无法可靠自动恢复，应重新生成规范雪碧图。
-
-内置 exporter 不生成原生 Godot、Unity 或 Cocos 工程文件；具体边界见 [Factory v2 架构](GAME_UI_FACTORY_V2.zh-CN.md)。
+内置 exporter 不生成原生 Godot、Unity 或 Cocos 工程文件；具体边界见 [工作流架构](GAME_UI_FACTORY_V2.zh-CN.md)。
 
 ## 图片比例
 

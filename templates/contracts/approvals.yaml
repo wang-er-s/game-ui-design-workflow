@@ -11,10 +11,9 @@ project_id: "{{PROJECT_ID}}"
 # source 可省略，默认 user。试跑或自动化测试由父会话代答时写 source: test：
 # 流程可以继续，但对应的页面和交付包不能标 approved。
 # 一次交付验收同时覆盖素材、文字与布局：
-#   从 verification/verification_report.json（或可选 layout_review_server /api/layout）读取
+#   从 verification/verification_report.json 读取
 #   layout_path、layout_sha256 与 images_sha256，连同交付资产 asset/asset_sha256 及用户原话写入 delivery。
 #   布局或图片变动后旧记录失效，不得事后篡改摘要；source: user 且摘要匹配时可直接导出引擎 JSON。
-# （旧版可选网页选区确认仍由 sprite_review_server 写入选区 JSON 的 confirmation 字段。）
 # 示例：
 #   - gate: page-final
 #     target: home

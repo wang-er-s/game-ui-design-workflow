@@ -1,0 +1,50 @@
+schema_version: 1
+project_id: v3-direct-split-demo
+source_screen_id: home
+components:
+- id: bg
+  category: background
+  transparent_background: false
+  target_size:
+  - 240
+  - 320
+  states:
+  - default
+  slice:
+    type: full
+    margins:
+    - 0
+    - 0
+    - 0
+    - 0
+- id: shared_btn
+  reusable: true
+  category: button
+  transparent_background: true
+  target_size:
+  - 160
+  - 64
+  states:
+  - default
+  slice:
+    type: 9-slice
+    margins:
+    - 20
+    - 20
+    - 16
+    - 16
+- id: badge
+  category: badge
+  transparent_background: true
+  target_size:
+  - 64
+  - 64
+  states:
+  - default
+  slice:
+    type: '1:1'
+    margins:
+    - 0
+    - 0
+    - 0
+    - 0

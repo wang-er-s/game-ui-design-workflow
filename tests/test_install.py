@@ -65,10 +65,12 @@ class InstallScriptTests(unittest.TestCase):
             skill = project / ".cursor" / "skills" / "game-ui-component-breakdown"
             self.assertTrue((skill / "scripts" / "regenerate_asset.py").is_file())
             self.assertTrue(
-                {"component", "sheet", "background", "layer-bg", "layer-element"}.issubset(
+                {"layer-bg", "layer-element"}.issubset(
                     {path.stem for path in (skill / "references" / "regeneration-prompts").glob("*.txt")}
                 )
             )
+            wf = project / ".cursor" / "skills" / "game-ui-workflow"
+            self.assertTrue((wf / "references" / "subagent-execution.md").is_file())
 
     def test_existing_skills_are_skipped_without_force(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

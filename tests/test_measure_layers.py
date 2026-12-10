@@ -258,6 +258,27 @@ class MeasureLayersTests(unittest.TestCase):
             self.assertEqual(y_ok.returncode, 0, y_ok.stderr)
             self.assertEqual(json.loads(y_ok.stdout)["axis"], "y")
 
+    def test_multipage_symmetry_and_match_bg_no_window_exit_nonzero(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            # 1. check-symmetry on multi-page index must raise clear error.
+            idx_p = work / "index.json"
+            idx_p.write_text(json.dumps({
+                "schema_version": 3,
+                "pages": [{"page_id": "home", "layout_path": "pages/home/layout.json"}],
+            }), encoding="utf-8")
+            sym_err = self.run_cli("check-symmetry", "--layout", str(idx_p), "--groups", "a,b")
+            self.assertNotEqual(sym_err.returncode, 0)
+            self.assertIn("multi-page", (sym_err.stderr + sym_err.stdout).lower())
+
+            # 2. match-bg where layer is larger than orig -> no valid window -> non-zero exit (never mae=1e9 exit 0).
+            orig_p = work / "orig.png"
+            layer_p = work / "layer_too_big.png"
+            Image.new("RGB", (40, 40), (10, 20, 30)).save(orig_p)
+            Image.new("RGBA", (80, 80), (200, 50, 50, 255)).save(layer_p)
+            m_err = self.run_cli("match-bg", "--orig", str(orig_p), "--layer", str(layer_p))
+            self.assertNotEqual(m_err.returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,16 @@
+schema_version: 1
+project_id: v3-direct-split-demo
+screens:
+- id: home
+  status: approved
+  priority: must-have
+  entry_points: []
+  primary_actions: []
+  dependencies: []
+  components:
+  - shared_btn
+  states:
+  - default
+  output:
+    prompt: specs
+    image: assets/pages/home-final.png

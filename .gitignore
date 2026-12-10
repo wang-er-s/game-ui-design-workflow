@@ -7,16 +7,8 @@ __pycache__/
 /.ruff_cache/
 
 
-# Generated experiment artifacts; keep scripts and preview source.
-/experiments/home-material-round3/*
-!/experiments/home-material-round3/*.py
-!/experiments/home-material-round3/index.html
-/experiments/remaining-material-round1/*
-!/experiments/remaining-material-round1/*.py
-!/experiments/remaining-material-round1/index.html
-
 # Local reference pages and archived examples; keep one compact example.
 /test_pnds/
 /examples/*
 !/examples/README.md
-!/examples/factory-v2-shop/
+!/examples/v3-direct-split-demo/

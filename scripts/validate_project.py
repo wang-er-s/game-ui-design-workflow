@@ -10,10 +10,19 @@ import re
 import struct
 import xml.etree.ElementTree as ET
 import zipfile
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path
 from typing import Any, TypeGuard
 
-from layout_review_server import confirmed_layout, layout_confirmed, layout_snapshot, project_file, validate_layout
+from layout_utils import (
+    confirmed_layout,
+    is_int,
+    layout_confirmed,
+    layout_snapshot,
+    project_file,
+    resolve_v3_path,
+    sha256_file,
+    validate_layout,
+)
 
 try:
     import yaml
@@ -37,7 +46,6 @@ CONTRACT_FILES = (
     "asset-manifest.yaml",
 )
 OPTIONAL_CONTRACT_FILES = (
-    "sprite-contract.yaml",
     "atlas-contract.yaml",
     "export-contract.yaml",
     "approvals.yaml",
@@ -118,7 +126,7 @@ def validate_dimensions(value: Any, label: str, report: Report) -> None:
     if (
         not isinstance(value, list)
         or len(value) != 2
-        or not all(isinstance(item, int) and item > 0 for item in value)
+        or not all(is_int(item) and item > 0 for item in value)
     ):
         report.error(f"{label}: dimensions must be two positive integers")
 
@@ -318,7 +326,7 @@ def validate_slice(
     if (
         not isinstance(margins, list)
         or len(margins) != 4
-        or not all(isinstance(item, int) and item >= 0 for item in margins)
+        or not all(is_int(item) and item >= 0 for item in margins)
     ):
         report.error(f"{label}: slice margins must be four non-negative integers")
         return
@@ -326,7 +334,7 @@ def validate_slice(
         value.get("type") == "9-slice"
         and isinstance(dimensions, list)
         and len(dimensions) == 2
-        and all(isinstance(item, int) and item > 0 for item in dimensions)
+        and all(is_int(item) and item > 0 for item in dimensions)
     ):
         left, right, top, bottom = margins
         if left + right >= dimensions[0] or top + bottom >= dimensions[1]:
@@ -663,250 +671,9 @@ def validate_asset_library(project: Path, report: Report, source: str = "asset-l
         if (
             inspection is None
             or inspection[0] != asset.get("dimensions")
-            or hashlib.sha256(path.read_bytes()).hexdigest() != asset.get("sha256")
+            or sha256_file(path) != asset.get("sha256")
         ):
             report.error(f"{label}: file changed since the library was built; rebuild it with asset_library.py")
-
-
-def is_direct_layer_split_project(project: Path) -> bool:
-    """Return True when the project uses Direct Layer Splitting (root or multi-page v3 layout / layers_1to1 / shared layers) without sprite-regions."""
-    if (project / "sprite-regions.json").is_file() or (project / "review-pages.json").is_file():
-        return False
-    regions_dir = project / "regions"
-    if regions_dir.is_dir() and any(regions_dir.glob("*.regions.json")):
-        return False
-    layout_candidates = [project / "layout.json"]
-    pages_dir = project / "pages"
-    if pages_dir.is_dir():
-        layout_candidates.extend(sorted(pages_dir.glob("*/layout.json")))
-    for layout_path in layout_candidates:
-        if layout_path.is_file():
-            try:
-                data = json.loads(layout_path.read_text(encoding="utf-8"))
-                if isinstance(data, dict) and data.get("schema_version") == 3:
-                    return True
-            except (OSError, ValueError):
-                pass
-    layers_1to1 = project / "layers_1to1"
-    if layers_1to1.is_dir() and any(layers_1to1.glob("*.png")):
-        return True
-    if pages_dir.is_dir():
-        for page_1to1 in pages_dir.glob("*/layers_1to1"):
-            if page_1to1.is_dir() and any(page_1to1.glob("*.png")):
-                return True
-    shared_layers = project / "assets" / "shared" / "layers"
-    if shared_layers.is_dir() and any(shared_layers.glob("*.png")):
-        return True
-    return False
-
-
-def is_placeholder_sprite_contract(sprite: dict[str, Any]) -> bool:
-    """Detect an untouched scaffold sprite-contract.yaml placeholder."""
-    source = sprite.get("source")
-    items = sprite.get("items")
-    return (
-        sprite.get("status") == "draft"
-        and isinstance(items, list)
-        and len(items) == 0
-        and isinstance(source, dict)
-        and source.get("sheet_asset_id") is None
-        and not source.get("sheet_path")
-    )
-
-
-def validate_sprite_contract(
-    project: Path,
-    sprite: dict[str, Any],
-    screen_ids: set[str],
-    component_ids: set[str],
-    report: Report,
-) -> None:
-    if is_direct_layer_split_project(project) and is_placeholder_sprite_contract(sprite):
-        return
-    source_name = "sprite-contract.yaml"
-    if sprite.get("status") not in {"draft", "generated", "approved", "stale"}:
-        report.error(f"{source_name}: invalid status {sprite.get('status')!r}")
-    validate_id(sprite.get("pack_id"), f"{source_name}: pack_id", report)
-    if sprite.get("text_policy") != "remove-all":
-        report.error(f"{source_name}: text_policy must be remove-all")
-    source = require_mapping(sprite, "source", source_name, report)
-    detection = require_mapping(sprite, "detection", source_name, report)
-    output = require_mapping(sprite, "output", source_name, report)
-    items = require_list(sprite, "items", source_name, report)
-    review = require_mapping(sprite, "review", source_name, report)
-    semantic_mapping = sprite.get("semantic_mapping", {})
-    semantic_required = (
-        isinstance(semantic_mapping, dict)
-        and semantic_mapping.get("required") is True
-    )
-
-    screen_id = source.get("screen_id")
-    if screen_id not in screen_ids:
-        report.error(f"{source_name}: unknown source screen_id {screen_id!r}")
-    if detection.get("mode") not in {"auto", "alpha", "background"}:
-        report.error(f"{source_name}: invalid detection mode")
-    for key in (
-        "alpha_threshold",
-        "background_tolerance",
-        "connect_gap",
-        "min_area",
-        "padding",
-    ):
-        if not isinstance(detection.get(key), int) or detection[key] < 0:
-            report.error(f"{source_name}: detection.{key} must be non-negative")
-
-    item_ids: set[str] = set()
-    for index, item in enumerate(items):
-        label = f"{source_name}: items[{index}]"
-        if not isinstance(item, dict):
-            report.error(f"{label}: must be a mapping")
-            continue
-        item_id = item.get("id")
-        if not validate_id(item_id, f"{label}.id", report):
-            continue
-        if item_id in item_ids:
-            report.error(f"{label}: duplicate item ID {item_id!r}")
-        item_ids.add(item_id)
-        bbox = item.get("bbox")
-        if (
-            not isinstance(bbox, list)
-            or len(bbox) != 4
-            or not all(isinstance(value, int) and value >= 0 for value in bbox)
-            or bbox[2] <= 0
-            or bbox[3] <= 0
-        ):
-            report.error(f"{label}: bbox must be [x, y, width, height]")
-        validate_dimensions(item.get("dimensions"), f"{label}.dimensions", report)
-        if semantic_required:
-            if item.get("component_id") not in component_ids:
-                report.error(f"{label}: component_id must reference a known component")
-            validate_id(item.get("semantic_name"), f"{label}.semantic_name", report)
-            if item.get("category") not in COMPONENT_CATEGORIES:
-                report.error(f"{label}: invalid category {item.get('category')!r}")
-            if not isinstance(item.get("state"), str) or not item.get("state"):
-                report.error(f"{label}: state is required")
-            validate_slice(
-                item.get("slice"),
-                item.get("dimensions"),
-                f"{label}.slice",
-                report,
-            )
-        path_value = item.get("path")
-        path = project / str(path_value) if path_value else None
-        if sprite.get("status") in {"generated", "approved"}:
-            if not path or not path.is_file():
-                report.error(f"{label}: PNG path does not exist: {path_value!r}")
-            else:
-                inspection = inspect_image(path)
-                if inspection is None or path.suffix.lower() != ".png":
-                    report.error(f"{label}: sprite item must be a PNG")
-                else:
-                    dimensions, has_alpha = inspection
-                    if dimensions != item.get("dimensions"):
-                        report.error(
-                            f"{label}: dimensions {item.get('dimensions')!r} "
-                            f"do not match actual {dimensions!r}"
-                        )
-                    if not has_alpha:
-                        report.error(f"{label}: sprite PNG has no alpha channel")
-
-    status = sprite.get("status")
-    if status in {"generated", "approved"}:
-        if not items:
-            report.error(f"{source_name}: generated packs require items")
-        sheet_value = source.get("sheet_path")
-        sheet = project / str(sheet_value) if sheet_value else None
-        if not sheet or not sheet.is_file():
-            report.error(
-                f"{source_name}: source sheet does not exist: {sheet_value!r}"
-            )
-        manifest_value = output.get("manifest_path")
-        sprite_manifest = (
-            project / str(manifest_value) if manifest_value else None
-        )
-        if not sprite_manifest or not sprite_manifest.is_file():
-            report.error(
-                f"{source_name}: split manifest does not exist: {manifest_value!r}"
-            )
-        package_value = output.get("package_path")
-        package = project / str(package_value) if package_value else None
-        if not package or not package.is_file():
-            report.error(
-                f"{source_name}: package_path does not exist: {package_value!r}"
-            )
-        elif not zipfile.is_zipfile(package):
-            report.error(f"{source_name}: package is not a valid ZIP")
-        else:
-            with zipfile.ZipFile(package) as archive:
-                names_list = archive.namelist()
-                names = set(names_list)
-                if len(names) != len(names_list):
-                    report.error(f"{source_name}: ZIP contains duplicate member names")
-                try:
-                    packaged = yaml.safe_load(archive.read("sprite-manifest.yaml"))
-                except (KeyError, yaml.YAMLError) as error:
-                    report.error(f"{source_name}: ZIP has no readable sprite manifest: {error}")
-                    packaged = None
-                if not isinstance(packaged, dict):
-                    report.error(f"{source_name}: ZIP sprite manifest must be a mapping")
-                else:
-                    packaged_items = packaged.get("items")
-                    if not isinstance(packaged_items, list):
-                        report.error(f"{source_name}: ZIP sprite manifest has no items list")
-                    else:
-                        declared = {item.get("id"): item for item in items if isinstance(item, dict)}
-                        seen: set[str] = set()
-                        seen_paths: set[str] = set()
-                        for item in packaged_items:
-                            if not isinstance(item, dict) or not isinstance(item.get("id"), str):
-                                report.error(f"{source_name}: ZIP manifest item requires an ID")
-                                continue
-                            item_id, value = item["id"], item.get("path")
-                            path = PurePosixPath(value) if isinstance(value, str) else PurePosixPath(".")
-                            windows_path = PureWindowsPath(value) if isinstance(value, str) else PureWindowsPath(".")
-                            if (
-                                not isinstance(value, str) or not value or "\\" in value
-                                or path.is_absolute() or windows_path.drive or ".." in path.parts
-                                or path.as_posix() != value or any(":" in part for part in path.parts)
-                                or path.suffix.lower() != ".png"
-                            ):
-                                report.error(f"{source_name}: unsafe or invalid ZIP item path {value!r}")
-                                continue
-                            archive_path = value
-                            if archive_path not in names and len(path.parts) == 1 and f"items/{value}" in names:
-                                archive_path = f"items/{value}"
-                            if archive_path not in names:
-                                report.error(f"{source_name}: ZIP is missing manifest item {value!r}")
-                                continue
-                            if archive_path in seen_paths:
-                                report.error(f"{source_name}: multiple items use ZIP member {archive_path!r}")
-                            seen_paths.add(archive_path)
-                            if item_id in seen:
-                                report.error(f"{source_name}: duplicate packaged item {item_id!r}")
-                            seen.add(item_id)
-                            expected = declared.get(item_id)
-                            if expected is None or item.get("dimensions") != expected.get("dimensions"):
-                                report.error(f"{source_name}: ZIP item {item_id!r} does not match the contract")
-                                continue
-                            try:
-                                expected_path = project_file(project, expected.get("path"))
-                                expected_bytes = expected_path.read_bytes()
-                                packaged_bytes = archive.read(archive_path)
-                            except (OSError, ValueError, KeyError) as error:
-                                report.error(f"{source_name}: cannot verify ZIP item {item_id!r}: {error}")
-                                continue
-                            packaged_sha = hashlib.sha256(packaged_bytes).hexdigest()
-                            expected_sha = hashlib.sha256(expected_bytes).hexdigest()
-                            if packaged_sha != expected_sha:
-                                report.error(f"{source_name}: ZIP item {item_id!r} differs from its exported PNG")
-                            if item.get("sha256") is not None and item["sha256"] != packaged_sha:
-                                report.error(f"{source_name}: ZIP item {item_id!r} has an incorrect SHA-256")
-                        if seen != set(declared):
-                            report.error(f"{source_name}: ZIP item IDs do not match the contract")
-    if status == "approved" and review.get("complete") is not True:
-        report.error(f"{source_name}: approved packs require review.complete=true")
-    if status == "approved" and review.get("text_free") is not True:
-        report.error(f"{source_name}: approved packs require review.text_free=true")
 
 
 def validate_atlas_contract(
@@ -927,7 +694,7 @@ def validate_atlas_contract(
     items = require_list(atlas, "items", source_name, report)
     review = require_mapping(atlas, "review", source_name, report)
     validate_dimensions(settings.get("max_size"), f"{source_name}: max_size", report)
-    if not isinstance(settings.get("padding"), int) or settings["padding"] < 0:
+    if not is_int(settings.get("padding")) or settings["padding"] < 0:
         report.error(f"{source_name}: settings.padding must be non-negative")
     if settings.get("allow_rotation") is not False:
         report.error(f"{source_name}: allow_rotation must be false")
@@ -943,13 +710,14 @@ def validate_atlas_contract(
             if semantic_name in semantic_names:
                 report.error(f"{label}: duplicate semantic_name {semantic_name!r}")
             semantic_names.add(semantic_name)
-        if item.get("component_id") not in component_ids:
+        cid = item.get("component_id")
+        if cid is not None and cid not in component_ids:
             report.error(f"{label}: component_id must reference a known component")
         region = item.get("region")
         if (
             not isinstance(region, list)
             or len(region) != 4
-            or not all(isinstance(value, int) and value >= 0 for value in region)
+            or not all(is_int(value) and value >= 0 for value in region)
             or region[2] <= 0
             or region[3] <= 0
         ):
@@ -959,14 +727,20 @@ def validate_atlas_contract(
             validate_slice(item.get("slice"), dimensions, f"{label}.slice", report)
 
     if status in {"packed", "approved"}:
-        image_value = output.get("image_path")
-        data_value = output.get("data_path")
-        image = project / str(image_value) if image_value else None
-        data = project / str(data_value) if data_value else None
+        try:
+            image = project_file(project, output.get("image_path"))
+        except ValueError as error:
+            report.error(f"{source_name}: invalid output.image_path: {error}")
+            image = None
+        try:
+            data = project_file(project, output.get("data_path"))
+        except ValueError as error:
+            report.error(f"{source_name}: invalid output.data_path: {error}")
+            data = None
         if not image or not image.is_file():
-            report.error(f"{source_name}: atlas image does not exist: {image_value!r}")
+            report.error(f"{source_name}: atlas image does not exist: {output.get('image_path')!r}")
         if not data or not data.is_file():
-            report.error(f"{source_name}: atlas data does not exist: {data_value!r}")
+            report.error(f"{source_name}: atlas data does not exist: {output.get('data_path')!r}")
         else:
             try:
                 parsed = json.loads(data.read_text(encoding="utf-8"))
@@ -992,7 +766,7 @@ def validate_export_contract(
     status = export.get("status")
     if status not in {"draft", "generated", "approved", "stale"}:
         report.error(f"{source_name}: invalid status {status!r}")
-    independent = 'source_atlas_id' in export and export['source_atlas_id'] is None
+    independent = "source_atlas_id" in export and export["source_atlas_id"] is None
     if atlas_id and not independent and export.get("source_atlas_id") != atlas_id:
         report.error(f"{source_name}: source_atlas_id must match atlas-contract")
     targets = require_list(export, "targets", source_name, report)
@@ -1020,13 +794,15 @@ def validate_export_contract(
         if not isinstance(target.get("native_project_files"), bool):
             report.error(f"{label}: native_project_files must be boolean")
         if target.get("native_project_files") is True:
-            report.warn(
-                f"{label}: native engine files are not generated by the built-in exporter"
-            )
+            report.warn(f"{label}: native engine files are not generated by the built-in exporter")
         if status in {"generated", "approved"}:
             path_value = target.get("manifest_path")
-            path = project / str(path_value) if path_value else None
-            if not path or not path.is_file():
+            try:
+                path = project_file(project, path_value)
+            except ValueError as error:
+                report.error(f"{label}: invalid manifest_path: {error}")
+                continue
+            if not path.is_file():
                 report.error(f"{label}: manifest does not exist: {path_value!r}")
             else:
                 try:
@@ -1137,6 +913,49 @@ def validate_delivery(
                 break
         if not matched:
             report.error(f"delivery: package {package.get('id')!r} lacks approval for its exact package and layout version")
+    # Verify layout.json screen coverage and source image alignment on strict delivery.
+    approved_page_paths = {
+        asset["screen_id"]: project_file(project, asset["path"])
+        for asset in assets
+        if asset.get("kind") == "page" and asset.get("status") == "approved" and isinstance(asset.get("screen_id"), str)
+    }
+    if expected_layout and approved_page_paths:
+        try:
+            dl_path = project_file(project, expected_layout)
+            if dl_path.is_file():
+                dl_data = json.loads(dl_path.read_text(encoding="utf-8"))
+                if isinstance(dl_data, dict) and "pages" in dl_data and "layers" not in dl_data:
+                    idx_map = {
+                        str(e.get("page_id") or e.get("id")): e
+                        for e in (dl_data.get("pages") or [])
+                        if isinstance(e, dict)
+                    }
+                    missing_cov = sorted(sid for sid in approved_page_paths if sid not in idx_map)
+                    if missing_cov:
+                        report.error(f"delivery: {expected_layout} index omits approved screen(s): {', '.join(missing_cov)}")
+                    for sid, expected_src in approved_page_paths.items():
+                        entry = idx_map.get(sid)
+                        if not entry:
+                            continue
+                        if isinstance(entry.get("source"), str) and entry["source"].strip():
+                            if resolve_v3_path(project, entry["source"], dl_path.parent, sid) != expected_src:
+                                report.error(f"delivery: {expected_layout} entry {sid!r} source does not match approved page")
+                        sub_p = project_file(project, entry.get("layout_path"))
+                        if sub_p.is_file():
+                            sub_d = json.loads(sub_p.read_text(encoding="utf-8"))
+                            if isinstance(sub_d.get("source"), str) and sub_d["source"].strip():
+                                if resolve_v3_path(project, sub_d["source"], sub_p.parent, sid) != expected_src:
+                                    report.error(f"delivery: {entry.get('layout_path')} source does not match approved page {sid!r}")
+                elif isinstance(dl_data, dict) and "layers" in dl_data:
+                    if len(approved_page_paths) > 1:
+                        report.error(f"delivery: multi-page project requires a multi-page v3 index in {expected_layout}")
+                    else:
+                        sid, expected_src = next(iter(approved_page_paths.items()))
+                        if isinstance(dl_data.get("source"), str) and dl_data["source"].strip():
+                            if resolve_v3_path(project, dl_data["source"], dl_path.parent, sid) != expected_src:
+                                report.error(f"delivery: {expected_layout} source does not match approved page {sid!r}")
+        except (OSError, ValueError) as error:
+            report.error(f"delivery: failed layout coverage check: {error}")
     for lib_rel in ("asset-library.json", "contracts/asset-library.json"):
         library_path = project / lib_rel
         if library_path.is_file():
@@ -1199,15 +1018,7 @@ def validate(project: Path, strict: bool, delivery: bool = False) -> Report:
     for lib_rel in ("asset-library.json", "contracts/asset-library.json"):
         if (project / lib_rel).is_file():
             validate_asset_library(project, report, lib_rel)
-    if "sprite-contract.yaml" in contracts:
-        validate_sprite_contract(
-            project,
-            contracts["sprite-contract.yaml"],
-            screen_ids,
-            component_ids,
-            report,
-        )
-    atlas_id = None
+    atlas_id: str | None = None
     if "atlas-contract.yaml" in contracts:
         atlas_id = validate_atlas_contract(
             project,
@@ -1222,23 +1033,27 @@ def validate(project: Path, strict: bool, delivery: bool = False) -> Report:
             atlas_id,
             report,
         )
-    # Validate existing layout JSONs even when export-contract.yaml is still draft.
+    # Validate existing layout JSONs safely (blocking symlinks outside project root) even when draft.
+    project_root = project.resolve()
     layout_candidates: list[Path] = []
-    if (project / "layout.json").is_file():
-        layout_candidates.append(project / "layout.json")
-    if (project / "pages").is_dir():
-        layout_candidates.extend(sorted((project / "pages").glob("*/layout.json")))
+    if (project_root / "layout.json").is_file() or (project_root / "layout.json").is_symlink():
+        layout_candidates.append(project_root / "layout.json")
+    if (project_root / "pages").is_dir():
+        layout_candidates.extend(sorted((project_root / "pages").glob("*/layout.json")))
     seen_layouts: set[Path] = set()
     for candidate in layout_candidates:
+        rel_label = candidate.relative_to(project_root).as_posix()
         resolved = candidate.resolve()
+        if not resolved.is_relative_to(project_root):
+            report.error(f"{rel_label}: layout file path escapes project")
+            continue
         if resolved in seen_layouts:
             continue
         seen_layouts.add(resolved)
         try:
-            ldata = json.loads(candidate.read_text(encoding="utf-8"))
-            validate_layout(project, ldata, layout_dir=candidate.parent)
+            ldata = json.loads(resolved.read_text(encoding="utf-8"))
+            validate_layout(project_root, ldata, layout_dir=resolved.parent)
         except (OSError, ValueError) as error:
-            rel_label = candidate.relative_to(project).as_posix()
             report.error(f"{rel_label}: {error}")
     if delivery:
         validate_delivery(

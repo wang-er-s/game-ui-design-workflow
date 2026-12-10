@@ -228,144 +228,7 @@
     gap: 16px;
     margin: auto;
   }
-  .stage-panel { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  .stage-panel.hidden { display: none; }
-  .stage-caption {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    font-size: 12px;
-    color: #cbd5e1;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 4px 10px;
-  }
-  .stage-caption .sub { color: var(--muted); font-family: monospace; font-size: 11px; }
-  .stage-slot {
-    position: relative;
-    box-shadow: 0 12px 42px rgba(0, 0, 0, 0.55);
-    border: 1px solid #32405a;
-    border-radius: 4px;
-    overflow: hidden;
-    flex-shrink: 0;
-  }
-  .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; }
-  .bg-checker {
-    background-image: linear-gradient(45deg, #2a2f3a 25%, transparent 25%),
-      linear-gradient(-45deg, #2a2f3a 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, #2a2f3a 75%),
-      linear-gradient(-45deg, transparent 75%, #2a2f3a 75%);
-    background-size: 24px 24px;
-    background-position: 0 0, 0 12px, 12px -12px, -12px 0;
-    background-color: #1e222b;
-  }
-  .bg-light { background: #f8fafc; }
-  .bg-dark { background: #0f1117; }
-  .layer-img { position: absolute; pointer-events: auto; user-select: none; -webkit-user-drag: none; }
-  .orig-full-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
-  .text-node { position: absolute; white-space: nowrap; pointer-events: none; font-weight: 700; }
-  .orig-overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9400; display: none; }
-  .curtain-orig { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9450; display: none; }
-  .shared-outlines-layer { position: absolute; inset: 0; pointer-events: none; z-index: 9600; display: none; }
-  .shared-outlines-layer.visible { display: block; }
-  .shared-outline-box {
-    position: absolute;
-    border: calc(2.2px * var(--inv-scale)) dashed #f59e0b;
-    background: rgba(245, 158, 11, 0.12);
-    pointer-events: none;
-  }
-  .shared-outline-box.focused {
-    border: calc(3px * var(--inv-scale)) solid #fbbf24;
-    background: rgba(251, 191, 36, 0.22);
-    box-shadow: 0 0 0 calc(2px * var(--inv-scale)) rgba(0,0,0,0.75);
-  }
-  .shared-outline-tag {
-    position: absolute;
-    left: 0;
-    top: 0;
-    background: rgba(217, 119, 6, 0.94);
-    color: #fff;
-    font-size: calc(10px * var(--inv-scale));
-    font-family: monospace;
-    padding: calc(1px * var(--inv-scale)) calc(4px * var(--inv-scale));
-    white-space: nowrap;
-    line-height: 1.25;
-  }
-  .sync-bbox {
-    position: absolute;
-    pointer-events: none;
-    z-index: 9700;
-    display: none;
-    border: calc(2.5px * var(--inv-scale)) solid #38bdf8;
-    background: rgba(56, 189, 248, 0.12);
-    box-shadow: 0 0 0 calc(1px * var(--inv-scale)) rgba(0, 0, 0, 0.75);
-  }
-  .sync-bbox.is-shared { border-color: #f59e0b; background: rgba(245, 158, 11, 0.14); }
-  .sync-bbox-label {
-    position: absolute;
-    left: 0;
-    top: calc(-22px * var(--inv-scale));
-    background: #0284c7;
-    color: #fff;
-    font-size: calc(11px * var(--inv-scale));
-    font-family: monospace;
-    padding: calc(2px * var(--inv-scale)) calc(6px * var(--inv-scale));
-    border-radius: calc(4px * var(--inv-scale));
-    white-space: nowrap;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
-  }
-  .sync-bbox.is-shared .sync-bbox-label { background: #d97706; }
-  .sync-bbox.label-inside .sync-bbox-label { top: calc(2px * var(--inv-scale)); left: calc(2px * var(--inv-scale)); }
-  .curtain-ui { position: absolute; inset: 0; pointer-events: none; z-index: 50; display: none; }
-  .curtain-ui.visible { display: block; }
-  .curtain-divider {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 3px;
-    margin-left: -1.5px;
-    background: #38bdf8;
-    box-shadow: 0 0 12px rgba(56, 189, 248, 0.9);
-    pointer-events: auto;
-    cursor: ew-resize;
-  }
-  .curtain-handle {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    background: #0f172a;
-    border: 2px solid #38bdf8;
-    color: #e0f2fe;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 14px;
-    font-weight: 700;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
-    user-select: none;
-  }
-  .curtain-badge {
-    position: absolute;
-    top: 10px;
-    padding: 3px 9px;
-    border-radius: 999px;
-    background: rgba(15, 23, 42, 0.82);
-    border: 1px solid rgba(148, 163, 184, 0.45);
-    color: #f8fafc;
-    font-size: 11px;
-    font-weight: 600;
-    pointer-events: none;
-  }
-  .curtain-badge.left { left: 10px; }
-  .curtain-badge.right { right: 10px; }
-
+/*__SHARED_PREVIEW_CSS__*/
   /* Right sidebar: layers & inspector */
   .layers-sidebar {
     width: 336px;
@@ -391,83 +254,11 @@
   .layer-item.selected { background: rgba(56, 189, 248, 0.16); border-color: var(--cyan); }
   .layer-item.focused-shared { background: rgba(245, 158, 11, 0.18); border-color: var(--amber); }
   .layer-item.hidden-layer { opacity: 0.45; }
-  .layer-thumb {
-    width: 24px;
-    height: 24px;
-    border-radius: 4px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid #2e3a52;
-    overflow: hidden;
-    background-image: linear-gradient(45deg, #2a3040 25%, transparent 25%),
-      linear-gradient(-45deg, #2a3040 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, #2a3040 75%),
-      linear-gradient(-45deg, transparent 75%, #2a3040 75%);
-    background-size: 8px 8px;
-    background-position: 0 0, 0 4px, 4px -4px, -4px 0;
-    background-color: #1b202b;
-  }
-  .layer-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
   .layer-item .z { color: #7dd3fc; min-width: 26px; font-family: monospace; font-size: 11px; }
   .layer-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .layer-item .dim { color: var(--muted); font-family: monospace; font-size: 10.5px; flex-shrink: 0; }
-  .shared-tag {
-    font-size: 10px;
-    padding: 1px 5px;
-    border-radius: 4px;
-    background: var(--amber-bg);
-    color: #fbbf24;
-    border: 1px solid rgba(245, 158, 11, 0.45);
-    flex-shrink: 0;
-  }
   .shared-tag.clickable { cursor: pointer; }
   .shared-tag.clickable:hover { background: rgba(245, 158, 11, 0.32); }
-  .unique-tag {
-    font-size: 10px;
-    padding: 1px 5px;
-    border-radius: 4px;
-    background: rgba(148, 163, 184, 0.14);
-    color: #cbd5e1;
-    border: 1px solid rgba(148, 163, 184, 0.3);
-    flex-shrink: 0;
-  }
-  .inspector {
-    padding: 10px 12px;
-    border-top: 1px solid var(--border);
-    background: #101520;
-    font-size: 11.5px;
-    line-height: 1.55;
-    min-height: 152px;
-    max-height: 230px;
-    overflow-y: auto;
-  }
-  .insp-empty { color: var(--muted); padding: 10px 2px; }
-  .insp-top { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
-  .insp-thumb {
-    width: 48px;
-    height: 48px;
-    border-radius: 6px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--border);
-    overflow: hidden;
-    background-image: linear-gradient(45deg, #2a3040 25%, transparent 25%),
-      linear-gradient(-45deg, #2a3040 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, #2a3040 75%),
-      linear-gradient(-45deg, transparent 75%, #2a3040 75%);
-    background-size: 10px 10px;
-    background-position: 0 0, 0 5px, 5px -5px, -5px 0;
-    background-color: #1b202b;
-  }
-  .insp-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
-  .insp-title { font-weight: 700; font-size: 13px; color: #f8fafc; word-break: break-all; }
-  .insp-grid { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #cbd5e1; }
-  .insp-grid .k { color: #7dd3fc; }
-  .insp-path { color: #a5f3fc; word-break: break-all; }
 
   /* Tab 2: Shared assets gallery */
   .shared-tab-wrap { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
@@ -686,25 +477,7 @@
 
 <script>
 const overviewData = /*__OVERVIEW_DATA_JSON__*/null;
-
-function escHtml(val) {
-  return String(val ?? "").replace(/[&<>"']/g, ch => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  }[ch]));
-}
-function normSharedRef(ref) {
-  if (!ref) return "";
-  let s = String(ref).trim().split(/[\\/]/).pop();
-  if (s.toLowerCase().endsWith(".png")) s = s.slice(0, -4);
-  if (s.endsWith("@")) s = s.slice(0, -1);
-  return s;
-}
-function sanitizeCssColor(col, fallback) {
-  const s = String(col || "").trim();
-  if (/^(#[0-9a-fA-F]{3,8}|rgba?\(\s*[\d.,%\s]+\)|hsla?\(\s*[\d.,%\s]+\)|[a-zA-Z]{1,32})$/.test(s)) return s;
-  return fallback;
-}
-
+/*__SHARED_PREVIEW_JS__*/
 if (!overviewData || !Array.isArray(overviewData.pages)) {
   const vp = document.getElementById("viewport");
   if (vp) vp.innerHTML = '<div style="padding:32px;color:#94a3b8;font-size:14px;">未嵌入 overviewData（此为未渲染 HTML 模板，请通过 rebuild_and_verify.py --build-overview 生成后查看）</div>';
@@ -849,7 +622,7 @@ function renderSharedOutlines() {
   for (const layer of activeLayers) {
     if (!layer.shared_ref) continue;
     const norm = normSharedRef(layer.shared_ref);
-    const isFocused = focusedSharedRef && norm === focusedSharedRef;
+    const isFocused = Boolean(focusedSharedRef && (norm === focusedSharedRef || norm.split("@")[0] === focusedSharedRef));
     if (!showSharedOutlines && !isFocused) continue;
     const cb = cbById.get(layer.id);
     if (cb && !cb.checked) continue;
@@ -884,14 +657,7 @@ function inspectLayer(layer) {
   const sharedBadge = layer.shared_ref
     ? `<span class="shared-tag clickable" id="inspJumpShared" title="点击跳转到公共散图池定位该资产">shared_ref: ${escHtml(layer.shared_ref)} ↗</span>`
     : `<span class="unique-tag">页面独有 Unique</span>`;
-  const sliceMargins = layer.slice && Array.isArray(layer.slice.margins)
-    ? ` [${escHtml(layer.slice.margins.join(","))}]`
-    : (layer.slice && layer.slice.margins_ratio
-      ? ` ratio[${escHtml(Array.isArray(layer.slice.margins_ratio) ? layer.slice.margins_ratio.join(",") : String(layer.slice.margins_ratio))}]`
-      : "");
-  const sliceTxt = layer.slice && layer.slice.type
-    ? ` | <span class="k">Slice:</span> ${escHtml(layer.slice.type)}${sliceMargins}`
-    : "";
+  const sliceTxt = sliceSummaryHtml(layer.slice);
   inspectorEl.innerHTML =
     `<div class="insp-top">` +
       `<div class="insp-thumb"><img src="${escHtml(layer.previewSrc)}" alt="" /></div>` +
@@ -918,27 +684,7 @@ function inspectLayer(layer) {
 }
 
 function updateSyncBbox(layer) {
-  const targets = [
-    [origSyncBbox, origSyncLabel],
-    [rebuiltSyncBbox, rebuiltSyncLabel],
-  ];
-  if (!layer) {
-    for (const [box] of targets) box.style.display = "none";
-    return;
-  }
-  const isShared = Boolean(layer.shared_ref);
-  const labelText = `${layer.id} (z${layer.zIndex}) · ${layer.width}×${layer.height}` + (isShared ? ` · ${layer.shared_ref}` : "");
-  const labelInside = layer.y < 36;
-  for (const [box, lbl] of targets) {
-    box.style.display = "block";
-    box.style.left = layer.x + "px";
-    box.style.top = layer.y + "px";
-    box.style.width = layer.width + "px";
-    box.style.height = layer.height + "px";
-    box.classList.toggle("is-shared", isShared);
-    box.classList.toggle("label-inside", labelInside);
-    lbl.textContent = labelText;
-  }
+  applySyncBboxTargets([[origSyncBbox, origSyncLabel], [rebuiltSyncBbox, rebuiltSyncLabel]], layer);
 }
 
 function refreshHighlight() {
@@ -1030,13 +776,8 @@ function selectPage(pageId, focusSharedId) {
     img.style.width = layer.width + "px";
     img.style.height = layer.height + "px";
     img.style.zIndex = String(layer.zIndex);
-    if (layer.shadow && typeof layer.shadow === "object") {
-      const ox = Number(layer.shadow.offsetX ?? 0);
-      const oy = Number(layer.shadow.offsetY ?? 4);
-      const bl = Math.max(0, Number(layer.shadow.blur ?? 8));
-      const col = sanitizeCssColor(layer.shadow.color, "rgba(0,0,0,0.22)");
-      img.style.filter = `drop-shadow(${ox}px ${oy}px ${bl}px ${col})`;
-    }
+  const filt = layerShadowFilter(layer.shadow);
+  if (filt) img.style.filter = filt;
     img.addEventListener("mouseenter", () => setHover(layer.id));
     img.addEventListener("mouseleave", () => setHover(null));
     img.addEventListener("click", (e) => {
@@ -1162,15 +903,7 @@ function selectPage(pageId, focusSharedId) {
 }
 
 function hitTestAtCanvasPoint(cx, cy) {
-  for (let i = activeLayers.length - 1; i >= 0; i--) {
-    const l = activeLayers[i];
-    const cb = cbById.get(l.id);
-    if (cb && !cb.checked) continue;
-    if (cx >= l.x && cx <= l.x + l.width && cy >= l.y && cy <= l.y + l.height) {
-      return l.id;
-    }
-  }
-  return null;
+  return hitTestLayers(activeLayers, cbById, cx, cy);
 }
 
 origSlot.addEventListener("mousemove", (e) => {
@@ -1191,10 +924,12 @@ origSlot.addEventListener("click", (e) => {
 function setOrigOpacity(pct) {
   overlayPct = Math.max(0, Math.min(100, Math.round(pct)));
   slider.value = String(overlayPct);
-  origVal.textContent = overlayPct + "%";
-  origOverlayImg.style.opacity = String(overlayPct / 100);
+  origVal.textContent = activeOrigUrl ? (overlayPct + "%") : "0%";
+  origOverlayImg.style.opacity = String(activeOrigUrl ? overlayPct / 100 : 0);
   if (currentMode === "overlay") {
-    document.getElementById("rebuiltCaptionTitle").innerHTML = `<b>叠加对比 Overlay</b> (原图 ${overlayPct}%)`;
+    document.getElementById("rebuiltCaptionTitle").innerHTML = activeOrigUrl
+      ? `<b>叠加对比 Overlay</b> (原图 ${overlayPct}%)`
+      : `<b>叠加对比 Overlay</b> (无原图)`;
   }
 }
 

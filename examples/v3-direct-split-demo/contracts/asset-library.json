@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "mode": "direct-layer-split",
+  "assets": [
+    {
+      "component_id": "shared_btn",
+      "name": "shared_btn",
+      "origin": "shared-layers",
+      "mode": "direct-layer-split",
+      "path": "../assets/shared/layers/shared_btn.png",
+      "dimensions": [
+        160,
+        64
+      ],
+      "sha256": "bbe9aee228823dc18d61cf9cc963e2149af364188439d6db3b7b3cc1f9ff94c6",
+      "shared": true
+    }
+  ]
+}

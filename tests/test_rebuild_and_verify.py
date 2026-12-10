@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import rebuild_and_verify as rv  # noqa: E402
 from export_engine_manifest import export_manifests  # noqa: E402
 from init_project import initialize  # noqa: E402
-from layout_review_server import layout_snapshot  # noqa: E402
+from layout_utils import layout_snapshot  # noqa: E402
 from validate_project import validate  # noqa: E402
 from workflow import workflow  # noqa: E402
 
@@ -333,7 +333,7 @@ class RebuildAndVerifyTests(unittest.TestCase):
                 red_pixels = (patch[:, :, 0] > 200) & (patch[:, :, 1] < 80) & (patch[:, :, 2] < 80)
                 self.assertTrue(red_pixels.any(), "expected fill=#FF0000 alias to render red text pixels")
 
-            # Verify layout_sha256 & images_sha256 match layout_review_server.layout_snapshot().
+            # Verify layout_sha256 & images_sha256 match layout_utils.layout_snapshot().
             layout_data = json.loads((project / "layout.json").read_text(encoding="utf-8"))
             l_hash, i_hash = layout_snapshot(project, layout_data)
             self.assertEqual(report["layout_sha256"], l_hash)
@@ -399,9 +399,8 @@ class RebuildAndVerifyTests(unittest.TestCase):
                 yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False), encoding="utf-8"
             )
 
-            # Remove unused optional contracts (sprite-contract, atlas-contract) — Direct Layer Split needs neither!
-            for opt in ("sprite-contract.yaml", "atlas-contract.yaml"):
-                (project / "contracts" / opt).unlink(missing_ok=True)
+            # Remove unused optional atlas-contract — Direct Layer Split needs no atlas.
+            (project / "contracts" / "atlas-contract.yaml").unlink(missing_ok=True)
 
             approvals = {
                 "schema_version": 1,
@@ -1163,6 +1162,91 @@ class RebuildAndVerifyTests(unittest.TestCase):
                     )
                     res = subprocess.run([node, "-e", stub], capture_output=True, text=True, timeout=15, check=False)
                     self.assertEqual(res.returncode, 0, f"{tmpl_name} null-guard failed: {res.stderr}")
+
+    def test_negative_bleed_nested_subdirs_shared_resolution_and_slice_collision(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "p2-edge-proj"
+            root.mkdir()
+            orig_p = root / "assets" / "pages" / "home.png"
+            orig_p.parent.mkdir(parents=True)
+            Image.new("RGBA", (100, 100), (20, 40, 80, 255)).save(orig_p)
+
+            shared_dir = root / "assets" / "shared" / "layers"
+            shared_dir.mkdir(parents=True)
+            Image.new("RGBA", (40, 40), (250, 180, 30, 255)).save(shared_dir / "custom_btn.png")
+            (root / "contracts").mkdir()
+            (root / "contracts" / "asset-library.json").write_text(json.dumps({
+                "schema_version": 1,
+                "assets": [
+                    {"component_id": "btn-primary", "path": "assets/shared/layers/custom_btn.png", "dimensions": [40, 40]},
+                ],
+            }), encoding="utf-8")
+
+            page_dir = root / "pages" / "home"
+            (page_dir / "layers" / "icons").mkdir(parents=True)
+            (page_dir / "layers_1to1" / "icons").mkdir(parents=True)
+            # Negative x=-10, y=-10 bleed without shadow, plus nested subdir layers_1to1/icons/coin.png.
+            bleed_img = Image.new("RGBA", (40, 40), (200, 60, 60, 255))
+            bleed_img.save(page_dir / "layers" / "bleed.png")
+            bleed_img.save(page_dir / "layers_1to1" / "bleed.png")
+            Image.new("RGBA", (24, 24), (255, 220, 40, 255)).save(page_dir / "layers" / "icons" / "coin.png")
+            Image.new("RGBA", (24, 24), (255, 220, 40, 255)).save(page_dir / "layers_1to1" / "icons" / "coin.png")
+
+            page_layout = {
+                "schema_version": 3,
+                "screen_id": "home",
+                "canvas": {"width": 100, "height": 100},
+                "coordinateOrigin": "top-left",
+                "source": "assets/pages/home.png",
+                "layers": [
+                    {"zIndex": 0, "id": "bleed", "file": "layers_1to1/bleed.png", "x": -10, "y": -10, "width": 40, "height": 40},
+                    {"zIndex": 1, "id": "coin", "file": "layers_1to1/icons/coin.png", "shared_ref": "btn-primary@normal", "x": 50, "y": 50, "width": 24, "height": 24},
+                    {"zIndex": 2, "id": "coin2", "file": "../../assets/shared/layers/custom_btn.png", "shared_ref": "btn-primary@pressed", "x": 10, "y": 50, "width": 40, "height": 40},
+                ],
+            }
+            page_layout_p = page_dir / "layout.json"
+            page_layout_p.write_text(json.dumps(page_layout), encoding="utf-8")
+
+            # _resolve_hires reads asset-library.json for hyphenated shared_ref 'btn-primary@normal'.
+            resolved_hires = rv._resolve_hires(
+                page_layout["layers"][1], page_dir / "layers", root, page_dir, shared_dir=shared_dir
+            )
+            self.assertEqual(resolved_hires, (shared_dir / "custom_btn.png").resolve())
+
+            report = rv.rebuild_and_verify(
+                page_layout_p, page_dir / "layers", page_dir / "layers_1to1", page_dir / "verification", project=root
+            )
+            self.assertEqual(report["canvas"], {"width": 100, "height": 100})
+            with Image.open(page_dir / "verification" / "rebuilt_with_text.png") as rebuilt:
+                self.assertEqual(rebuilt.convert("RGB").getpixel((5, 5)), (200, 60, 60))
+            self.assertTrue((page_dir / "layers_1to1" / "icons" / "coin.png").is_file())
+
+            # Same rel_out ('icons/coin.png') with different slice spec MUST raise ValueError collision.
+            bad_layout = json.loads(json.dumps(page_layout))
+            bad_layout["layers"][1]["slice"] = {"type": "9-slice", "margins": [4, 4, 4, 4]}
+            bad_layout["layers"].append({
+                "zIndex": 3, "id": "coin_dup", "file": "layers_1to1/icons/coin.png",
+                "hires_file": "layers/icons/coin.png", "x": 0, "y": 0, "width": 24, "height": 24,
+            })
+            bad_p = page_dir / "bad_collision.json"
+            bad_p.write_text(json.dumps(bad_layout), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "collision"):
+                rv.rebuild_and_verify(bad_p, page_dir / "layers", page_dir / "layers_1to1", page_dir / "verification", project=root)
+
+            # build_overview merges unstated library entry + @state variants into 1 card, prefers explicit ../../ custom_btn.png, and rejects escaping layout_path.
+            idx_p = root / "layout.json"
+            idx_p.write_text(json.dumps({"schema_version": 3, "pages": [{"page_id": "home", "layout_path": "pages/home/layout.json"}]}), encoding="utf-8")
+            ov_html = root / "verification" / "overview.html"
+            ov_rep = rv.build_overview(idx_p, ov_html, project=root, shared_library=root / "contracts" / "asset-library.json")
+            self.assertEqual(ov_rep["summary"]["shared_assets"], 1)
+            self.assertEqual(ov_rep["summary"]["shared_instances"], 2)
+            ov_text = ov_html.read_text(encoding="utf-8")
+            self.assertEqual(len(re.findall(r'"component_id"\s*:\s*"btn-primary(?:@[^"]+)?"', ov_text)), 1)
+            self.assertIn("custom_btn.png", ov_text)
+
+            idx_p.write_text(json.dumps({"schema_version": 3, "pages": [{"page_id": "home", "layout_path": "../outside.json"}]}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                rv.build_overview(idx_p, ov_html, project=root)
 
 
 if __name__ == "__main__":

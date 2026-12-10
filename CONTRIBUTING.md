@@ -10,7 +10,7 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 python scripts/validate_skills.py
-python scripts/validate_project.py examples/factory-v2-shop --strict
+python scripts/validate_project.py examples/v3-direct-split-demo --strict --delivery
 ```
 
 提交前确保测试、技能校验和示例严格校验全部通过。

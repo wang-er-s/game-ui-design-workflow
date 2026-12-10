@@ -20,7 +20,7 @@
    - Step 6：`scripts/rebuild_and_verify.py` 自动拼接并输出三重验收产物：`comparison_side_by_side.png`、`zoom_verify_*.png`、由独立可编辑模板 `templates/verification/rebuilt_preview.html`（支持 `--template` 覆盖）渲染的**离线 `rebuilt_preview.html`**（内联 `layoutData` 零 CORS、支持**并排 / 叠加 / 卷帘**实时散图拼装与原图对比、双画布同步标框与 Unity/Cocos 坐标）与 `verification_report.json`；**多页项目**同步用 `scripts/asset_library.py build --from-shared-dir ...` 构建 `contracts/asset-library.json`、汇总多页 v3 `layout.json` 并运行 `scripts/rebuild_and_verify.py --build-overview` 从 `templates/verification/all_pages_overview.html` 渲染 **`verification/all_pages_overview.html`**（页面实时拼装对比 + 公共散图池跨页跳转）。
 5. **一次交付验收与校验**：展示三重验收产物、**可点击的离线 HTML 预览链接**（`rebuilt_preview.html` / 多页 `all_pages_overview.html`）与资产目录；用户批准后绑定 `layout_sha256`、`images_sha256` 与交付包哈希到 `contracts/approvals.yaml`，运行 `validate_project.py --strict --delivery`；按需导出 Unity / Cocos / Godot JSON 或可选 Atlas。
 
-> **不再强制**：默认流程不再要求旧版逐页手工网页框选（`sprite_review_server.py`）、两轮雪碧图裁切或 macOS `/Applications/Patchy.app`。这些工具均已降级为“按需/可选”。
+> **极简交付**：默认流程全程基于 v3 直接拆图层管线与跨平台 Python 工具链，无需任何逐页手工框选或特定操作系统软件。
 
 ---
 
@@ -188,10 +188,8 @@ python3 scripts/validate_project.py specs/my-game --strict --delivery
 | UI 规范与 Design Tokens | `game-ui-specification` | 维护 `style-contract.yaml` 与 `screen-contract.yaml` |
 | 玩家旅程与多页系统延展 | `game-ui-extension` | 输出 `plan.md` 与完整页面清单 |
 | 单页概念生图 / 风格切换 | `game-ui-page-generator` | 锚点页 A/B/C，其余页面默认单套 |
-| Unity / Cocos / Godot JSON 与 9-slice / 可选 Atlas | `game-ui-asset-pipeline` (`scripts/export_engine_manifest.py`) | 复用 `delivery` 验收记录直接从 `layout.json` 导出，默认 `source_atlas_id: null` 独立 PNG 模式 |
-| 交互式拖拽 Hierarchy / 九宫格切线 | `python3 scripts/layout_review_server.py specs/<id>` | 可选本机网页编辑器 |
+| Unity / Cocos / Godot JSON 与 9-slice / 可选 Atlas | `game-ui-asset-pipeline` (`scripts/export_engine_manifest.py`) | 复用 `delivery` 验收记录直接从 v3 `layout.json` 导出，默认 `source_atlas_id: null` 独立 PNG 模式 |
 | 多页公共素材中途人工审核 | `python3 scripts/shared_resource_review_server.py ...` | 可选编号对比页，默认通过只标拒绝项 |
-| 已有合并雪碧图切图 / 手工网页框选 | `game-ui-sprite-sheet-splitter` (`scripts/split_sprite_sheet.py` / `sprite_review_server.py`) | 可选/旧版模式 |
 
 ---
 

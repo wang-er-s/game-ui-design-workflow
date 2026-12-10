@@ -9,25 +9,20 @@ description: Exports deterministic engine JSON handoff manifests for Unity, Coco
 
 ## 前置条件
 
-满足以下任一已验收输入即可，**不再强制要求旧版 `sprite-contract.yaml` 或 `layout_review_server.py` 网页点击**：
-
-- **直接拆图层交付（默认）**：已生成 `layers/`、`layers_1to1/`、`layout.json`（`schema_version: 3`）及 `verification/verification_report.json`，且用户已完成最终交付验收（`contracts/approvals.yaml` 含匹配当前 `layout_sha256`、`images_sha256` 的 `source: user` `delivery` 记录）。
-- **旧版/交互布局交付（兼容）**：已完成 `sprite-contract.yaml`（`approved`）与 `layout.json`（`schema_version: 2`）及匹配的用户交付验收或旧网页确认。
+已生成 `layers/`、`layers_1to1/`、`layout.json`（`schema_version: 3`）及 `verification/verification_report.json`，且用户已完成最终交付验收（`contracts/approvals.yaml` 含匹配当前 `layout_sha256`、`images_sha256` 的 `source: user` `delivery` 记录）。
 
 ## 9-Slice 切图元数据（可选）
 
-可拉伸底板（按钮、面板、弹窗、进度条、资源条胶囊）在引擎中建议开启九宫格，只需保留单张高清底图即可多尺寸复用：
+可拉伸底板（按钮、面板、弹窗、进度条、资源条胶囊）建议在 `layout.json` 开启 `9-slice`，只需保留单张高清底图即可多尺寸复用：
 
-- `9-slice`：按钮、面板、弹窗、进度条；`margins` 在 `layout.json` 与契约中统一使用 `[left, right, top, bottom]`（源 PNG 像素，满足 `left + right < width`、`top + bottom < height`）。
+- `9-slice`：按钮、面板、弹窗、进度条；`margins` 统一为 `[left, right, top, bottom]`（或 `margins_ratio`）。`export_engine_manifest.py` 与 `rebuild_and_verify.py` 共享完全一致的 9-slice 缩放算法，自动换算为 `1:1` 实寸边距。
 - `full`：卡片、角色、徽章、背景。
 - `1:1`：图标、货币。
 - `tile`：可重复纹理。
 
-如需可视化拖拽 9-slice 切线或调整 GameObject 父子层级与九点锚点，可按需启动 `scripts/layout_review_server.py specs/<project-id>`（见 [layout-review.md](../game-ui-component-breakdown/references/layout-review.md)）。
-
 ## 坐标系换算约定（Unity UGUI / Cocos Creator）
 
-SOP `layout.json`（`schema_version: 3`）默认以**画布左上角为 `(0, 0)`、Y 轴向下**（宽 $W$，高 $H$）。导入中心锚点、Y 轴向上的引擎（Unity UGUI / Cocos Creator）时：
+`layout.json`（`schema_version: 3`）以**画布左上角为 `(0, 0)`、Y 轴向下**（宽 $W$，高 $H$）。导入中心锚点、Y 轴向上的引擎时：
 
 ```text
 anchoredX = centerX - W / 2 = (x + width / 2) - W / 2
@@ -36,7 +31,6 @@ sizeDelta = (width, height)
 ```
 
 - Unity 9-slice `border` 顺序为 `[left, bottom, right, top]`（导出器自动从 `[left, right, top, bottom]` 转换）。
-- v2 Hierarchy `layout.json` 中带九点锚点 `anchor: [ax, ay]` 的节点，导入 Unity 时为 `anchorMin = anchorMax = pivot = [ax, 1 - ay]`、`anchoredPosition = [posX, -posY]`、`sizeDelta = [width, height]`。
 
 ## 导出引擎 JSON（推荐独立 PNG 模式）
 

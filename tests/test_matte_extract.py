@@ -409,6 +409,48 @@ class MatteExtractTests(unittest.TestCase):
             self.assertGreater(int(res0[0, 10, 0]), 220)
             self.assertGreater(int(res0[0, 10, 2]), 220)
 
+    def test_green_stroke_preservation_and_rgba_outer_transparent_floodfill(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            # 1. P1 #8: 2px pure-green (0, 200, 0) stroke on #FF00FF must preserve G > 140 after despill.
+            arr_g = np.zeros((80, 80, 3), dtype=np.uint8)
+            arr_g[:, :] = (255, 0, 255)
+            arr_g[20:60, 20:60] = (0, 200, 0)
+            arr_g[22:58, 22:58] = (230, 230, 230)
+            src_g = work / "green_stroke.png"
+            out_g = work / "green_stroke_out.png"
+            Image.fromarray(arr_g, mode="RGB").save(src_g)
+            proc_g = self.run_cli("--input", str(src_g), "--output", str(out_g), "--key-color", "#FF00FF", "--pad", "0")
+            self.assertEqual(proc_g.returncode, 0, proc_g.stderr)
+            with Image.open(out_g) as im:
+                res_g = np.array(im.convert("RGBA"), dtype=np.uint8)
+            # Outer boundary of green stroke (row 0 of cropped output) should keep vibrant green G > 140.
+            self.assertGreater(int(res_g[0, 20, 1]), 140)
+            self.assertGreater(int(res_g[0, 20, 3]), 200)
+
+            # 2. P2 #8: RGBA outer transparent border around #FF00FF bg + interior transparent hole with --no-holes.
+            arr_rgba = np.zeros((80, 80, 4), dtype=np.uint8)
+            arr_rgba[:, :] = (0, 0, 0, 0)  # outer transparent margin
+            arr_rgba[5:75, 5:75] = (255, 0, 255, 255)  # inner key background
+            arr_rgba[20:60, 20:60] = (220, 40, 40, 255)  # opaque red frame
+            arr_rgba[32:48, 32:48] = (0, 0, 0, 0)  # enclosed native transparent hole
+            src_rgba = work / "outer_trans.png"
+            out_rgba = work / "outer_trans_out.png"
+            Image.fromarray(arr_rgba, mode="RGBA").save(src_rgba)
+            proc_r = self.run_cli(
+                "--input", str(src_rgba), "--output", str(out_rgba),
+                "--key-color", "#FF00FF", "--no-holes", "--pad", "0",
+            )
+            self.assertEqual(proc_r.returncode, 0, proc_r.stderr)
+            meta_r = json.loads(proc_r.stdout)
+            self.assertEqual(meta_r["crop_bbox"], [20, 20, 40, 40])
+            with Image.open(out_rgba) as im:
+                res_r = np.array(im.convert("RGBA"), dtype=np.uint8)
+            # Enclosed native transparent hole stays alpha=0, frame stays opaque red.
+            self.assertEqual(int(res_r[20, 20, 3]), 0)
+            self.assertEqual(int(res_r[5, 5, 0]), 220)
+            self.assertEqual(int(res_r[5, 5, 3]), 255)
+
 
 if __name__ == "__main__":
     unittest.main()

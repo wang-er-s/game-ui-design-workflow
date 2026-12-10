@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "canvas": {
+    "width": 240,
+    "height": 320
+  },
+  "layer_count": 3,
+  "text_count": 1,
+  "outputs": {
+    "layers_1to1": "C:\\Users\\admin\\Desktop\\Test\\game-ui-design-workflow\\examples\\v3-direct-split-demo\\layers_1to1",
+    "rebuilt_no_text": "C:\\Users\\admin\\Desktop\\Test\\game-ui-design-workflow\\examples\\v3-direct-split-demo\\verification\\rebuilt_no_text.png",
+    "rebuilt_with_text": "C:\\Users\\admin\\Desktop\\Test\\game-ui-design-workflow\\examples\\v3-direct-split-demo\\verification\\rebuilt_with_text.png",
+    "comparison_side_by_side": "C:\\Users\\admin\\Desktop\\Test\\game-ui-design-workflow\\examples\\v3-direct-split-demo\\verification\\comparison_side_by_side.png",
+    "zoom_verify": [
+      "zoom_verify_top_hud.png",
+      "zoom_verify_small_badge.png",
+      "zoom_verify_thin_btn_cta.png"
+    ],
+    "rebuilt_preview_html": "C:\\Users\\admin\\Desktop\\Test\\game-ui-design-workflow\\examples\\v3-direct-split-demo\\verification\\rebuilt_preview.html"
+  },
+  "layers": [
+    {
+      "id": "bg",
+      "file": "layers_1to1/01_bg.png",
+      "source_size": [
+        240,
+        320
+      ],
+      "target_size": [
+        240,
+        320
+      ],
+      "mode": "RGB",
+      "nine_slice_applied": false
+    },
+    {
+      "id": "btn_cta",
+      "file": "layers_1to1/02_btn_cta.png",
+      "source_size": [
+        160,
+        64
+      ],
+      "target_size": [
+        120,
+        48
+      ],
+      "mode": "RGBA",
+      "nine_slice_applied": true,
+      "slice": {
+        "type": "9-slice",
+        "margins": [
+          20,
+          20,
+          16,
+          16
+        ]
+      }
+    },
+    {
+      "id": "badge",
+      "file": "layers_1to1/03_badge.png",
+      "source_size": [
+        64,
+        64
+      ],
+      "target_size": [
+        32,
+        32
+      ],
+      "mode": "RGBA",
+      "nine_slice_applied": false
+    }
+  ],
+  "tight_crop_warnings": [],
+  "metrics": {
+    "no_text_vs_orig": {
+      "mae": 0.0,
+      "max_channel_error": 0.0,
+      "psnr_db": 99.99
+    },
+    "with_text_vs_orig": {
+      "mae": 0.672,
+      "max_channel_error": 235.0,
+      "psnr_db": 27.42
+    }
+  },
+  "unity_cocos_coords": [
+    {
+      "id": "bg",
+      "zIndex": 0,
+      "file": "layers_1to1/01_bg.png",
+      "anchoredX": 0.0,
+      "anchoredY": 0.0,
+      "sizeDelta": [
+        240.0,
+        320.0
+      ]
+    },
+    {
+      "id": "btn_cta",
+      "zIndex": 5,
+      "file": "layers_1to1/02_btn_cta.png",
+      "anchoredX": 0.0,
+      "anchoredY": -84.0,
+      "sizeDelta": [
+        120.0,
+        48.0
+      ]
+    },
+    {
+      "id": "badge",
+      "zIndex": 10,
+      "file": "layers_1to1/03_badge.png",
+      "anchoredX": 0.0,
+      "anchoredY": 104.0,
+      "sizeDelta": [
+        32.0,
+        32.0
+      ]
+    }
+  ],
+  "layout_sha256": "a37f28f6a16a32ed5fbdafb9e1cb82c2e89bb958d08acf8b5a46ca4283b6542b",
+  "images_sha256": "576c3b5d74c3f812eaa83f0eabec307c4fa0894af1dab1146f429163bf32b652"
+}

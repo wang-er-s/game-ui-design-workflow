@@ -1,0 +1,67 @@
+{
+  "schema_version": 3,
+  "screen_id": "home",
+  "source": "assets/pages/home-final.png",
+  "canvas": {
+    "width": 240,
+    "height": 320
+  },
+  "coordinateOrigin": "top-left",
+  "layers": [
+    {
+      "zIndex": 0,
+      "id": "bg",
+      "file": "layers_1to1/01_bg.png",
+      "hires_file": "layers/01_bg.png",
+      "x": 0,
+      "y": 0,
+      "width": 240,
+      "height": 320,
+      "slice": {
+        "type": "full"
+      }
+    },
+    {
+      "zIndex": 5,
+      "id": "btn_cta",
+      "file": "layers_1to1/02_btn_cta.png",
+      "shared_ref": "shared_btn",
+      "x": 60,
+      "y": 220,
+      "width": 120,
+      "height": 48,
+      "slice": {
+        "type": "9-slice",
+        "margins": [
+          20,
+          20,
+          16,
+          16
+        ]
+      }
+    },
+    {
+      "zIndex": 10,
+      "id": "badge",
+      "file": "layers_1to1/03_badge.png",
+      "hires_file": "layers/03_badge.png",
+      "x": 104,
+      "y": 40,
+      "width": 32,
+      "height": 32,
+      "slice": {
+        "type": "1:1"
+      }
+    }
+  ],
+  "texts": [
+    {
+      "text": "开始",
+      "centerX": 120,
+      "centerY": 244,
+      "fontSize": 22,
+      "color": "#FFFFFF",
+      "zIndex": 20
+    }
+  ]
+}

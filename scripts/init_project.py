@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import re
-import shutil
 from pathlib import Path
 
 
@@ -75,15 +74,13 @@ def initialize(
     project_dir = root / base_path / project_id
     for relative in (
         "assets/pages",
-        "assets/components",
-        "assets/sprites",
+        "assets/shared/layers",
         "assets/atlases",
         "layers",
         "layers_1to1",
         "verification",
         "packages",
         "exports",
-        "mappings",
         "prompts/pages",
         "prompts/components",
         "contracts",
@@ -107,15 +104,13 @@ def initialize(
 
     for keep in (
         project_dir / "assets" / "pages" / ".gitkeep",
-        project_dir / "assets" / "components" / ".gitkeep",
-        project_dir / "assets" / "sprites" / ".gitkeep",
+        project_dir / "assets" / "shared" / "layers" / ".gitkeep",
         project_dir / "assets" / "atlases" / ".gitkeep",
         project_dir / "layers" / ".gitkeep",
         project_dir / "layers_1to1" / ".gitkeep",
         project_dir / "verification" / ".gitkeep",
         project_dir / "packages" / ".gitkeep",
         project_dir / "exports" / ".gitkeep",
-        project_dir / "mappings" / ".gitkeep",
         project_dir / "prompts" / "pages" / ".gitkeep",
         project_dir / "prompts" / "components" / ".gitkeep",
     ):

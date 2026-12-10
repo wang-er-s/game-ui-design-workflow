@@ -1,0 +1,17 @@
+schema_version: 1
+project_id: v3-direct-split-demo
+atlas_id: demo-ui
+status: draft
+settings:
+  max_size:
+  - 512
+  - 512
+  padding: 4
+  allow_rotation: false
+  power_of_two: false
+output:
+  image_path: assets/atlases/demo-ui.png
+  data_path: assets/atlases/demo-ui.json
+items: []
+review:
+  complete: false

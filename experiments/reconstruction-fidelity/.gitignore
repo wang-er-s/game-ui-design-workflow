@@ -1,3 +1,0 @@
-# Historical local evidence; never use generated assets as fresh experiment inputs.
-results-*/
-__pycache__/

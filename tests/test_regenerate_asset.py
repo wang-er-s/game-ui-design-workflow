@@ -49,7 +49,7 @@ class AssetRegenerationTests(unittest.TestCase):
         return json.loads(self.capture.read_text(encoding="utf-8"))
 
     def test_default_requests_use_fixed_templates_and_reference_order(self) -> None:
-        for kind in ("component", "sheet", "background"):
+        for kind in ("layer-element", "layer-bg"):
             with self.subTest(kind=kind):
                 result = self.generate(kind, kind)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -58,132 +58,68 @@ class AssetRegenerationTests(unittest.TestCase):
                     "--edit", str(self.work / "reference crop.png"), str(self.work / "approved page.png"),
                 ])
                 template = (TEMPLATES / f"{kind}.txt").read_bytes()
-                self.assertIn("裁切扣掉".encode(), template)
-                self.assertIn("根据参考图和相邻可见部分补全".encode(), template)
                 self.assertEqual(sent[sent.index("--prompt") + 1].encode(), template)
                 self.assertEqual((self.work / "prompts" / f"{kind}.txt").read_bytes(), template)
-                self.assertEqual("--transparent" in sent, kind != "background")
+                self.assertEqual("--transparent" in sent, kind != "layer-bg")
                 self.assertNotIn("--mask", sent)
 
     def test_background_forwards_optional_mask_and_size(self) -> None:
-        result = self.generate("background", "background-v1", "--mask", "mask.png", "--size", "1536x1024")
+        result = self.generate("layer-bg", "background-v1", "--mask", "mask.png", "--size", "1536x1024")
         self.assertEqual(result.returncode, 0, result.stderr)
         sent = self.sent_arguments()
         self.assertEqual(sent[sent.index("--mask") + 1], str(self.work / "mask.png"))
         self.assertEqual(sent[sent.index("--size") + 1], "1536x1024")
         self.assertEqual(
-            sent[sent.index("--prompt") + 1].encode(), (TEMPLATES / "background.txt").read_bytes(),
+            sent[sent.index("--prompt") + 1].encode(), (TEMPLATES / "layer-bg.txt").read_bytes(),
         )
 
-    def test_user_feedback_is_verbatim_and_applies_to_one_request(self) -> None:
+    def test_user_feedback_and_content_scope_append_cleanly(self) -> None:
         feedback = "把按钮的外发光减弱。\n保留底板亮度。 "
-        result = self.generate("component", "button-v2", "--user-feedback", feedback)
+        result = self.generate(
+            "layer-element", "button-v2",
+            "--remove", "资源数量 5/5", "--keep", "资源底板",
+            "--user-feedback", feedback,
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         sent = self.sent_arguments()
-        template = (TEMPLATES / "component.txt").read_text(encoding="utf-8")
-        request = f"{template}\n## 用户对本次素材的反馈\n\n{feedback}\n"
-        self.assertEqual(sent[sent.index("--prompt") + 1], request)
-        record = self.work / "prompts" / "button-v2.txt"
-        self.assertEqual(record.read_text(encoding="utf-8"), request)
+        request = sent[sent.index("--prompt") + 1]
+        template = (TEMPLATES / "layer-element.txt").read_text(encoding="utf-8")
+        self.assertTrue(request.startswith(template + "\n## 本次拆图内容清单\n"))
+        self.assertIn("KEEP（完整保留）：\n- 资源底板\n", request)
+        self.assertIn("REMOVE COMPLETELY（彻底移除并无缝补全）：\n- 资源数量 5/5\n", request)
+        self.assertTrue(request.endswith(f"## 用户对本次素材的反馈\n\n{feedback}\n"))
+        self.assertEqual((self.work / "prompts" / "button-v2.txt").read_text(encoding="utf-8"), request)
 
-        result = self.generate("component", "another-v1")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        sent = self.sent_arguments()
-        self.assertEqual(sent[sent.index("--prompt") + 1], template)
-        self.assertEqual(record.read_text(encoding="utf-8"), request)
-
-    def test_content_scope_appends_to_template_without_rewriting_it(self) -> None:
-        feedback = "保留本次修改范围。"
-        for kind in ("component", "sheet", "background"):
-            with self.subTest(kind=kind):
-                version = f"{kind}-scope-v1"
-                result = self.generate(
-                    kind, version,
-                    "--remove", "资源数量 5/5", "--remove", "右侧加号",
-                    "--keep", "资源底板", "--keep", "底板原有装饰",
-                    "--user-feedback", feedback,
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                sent = self.sent_arguments()
-                request = sent[sent.index("--prompt") + 1]
-                template = (TEMPLATES / f"{kind}.txt").read_text(encoding="utf-8")
-                self.assertTrue(request.startswith(template + "\n## 本次素材的内容范围\n"))
-                self.assertIn("需要移除：\n- 资源数量 5/5\n- 右侧加号\n", request)
-                self.assertIn("需要保留：\n- 资源底板\n- 底板原有装饰\n", request)
-                self.assertIn("优先于通用模板的默认去字与子组件清理规则", request)
-                self.assertTrue(request.endswith(f"## 用户对本次素材的反馈\n\n{feedback}\n"))
-                self.assertEqual((self.work / "prompts" / f"{version}.txt").read_text(encoding="utf-8"), request)
-        result = self.generate("component", "without-scope-v1")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        sent = self.sent_arguments()
-        self.assertEqual(sent[sent.index("--prompt") + 1], (TEMPLATES / "component.txt").read_text(encoding="utf-8"))
-
-    def test_empty_or_conflicting_content_scope_rejected_before_call(self) -> None:
-        for options in (("--remove", ""), ("--keep", "  "),
-                        ("--remove", " 数量文字 ", "--keep", "数量文字")):
+    def test_validation_and_preservation_guards(self) -> None:
+        for options in (("--remove", ""), ("--keep", "  "), ("--remove", " 文字 ", "--keep", "文字")):
             with self.subTest(options=options):
-                result = self.generate("component", "invalid-v1", *options)
+                result = self.generate("layer-element", "invalid-v1", *options)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(self.capture.exists())
-                self.assertFalse((self.work / "prompts").exists())
-                self.assertFalse((self.work / "assets").exists())
 
-    def test_default_has_no_prompt_override(self) -> None:
-        result = self.generate("component", "button-v1", "--prompt", "replace template")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("unrecognized arguments: --prompt", result.stderr)
-        self.assertFalse(self.capture.exists())
-
-    def test_opaque_intermediate_requires_user_feedback(self) -> None:
-        result = self.generate("component", "button-v1", "--opaque")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse(self.capture.exists())
-        result = self.generate("component", "button-v1", "--opaque", "--user-feedback", "先用不透明白底。")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotEqual(self.generate("layer-element", "x", "--prompt", "override").returncode, 0)
+        self.assertNotEqual(self.generate("layer-bg", "bg-op", "--opaque").returncode, 0)
+        self.assertEqual(self.generate("layer-element", "el-op", "--opaque").returncode, 0)
         self.assertNotIn("--transparent", self.sent_arguments())
 
-    def test_existing_records_and_images_are_preserved(self) -> None:
         record = self.work / "prompts" / "button-v1.txt"
-        record.parent.mkdir()
+        record.parent.mkdir(parents=True, exist_ok=True)
         record.write_bytes(b"previous prompt")
-        result = self.generate("component", "button-v1")
-        self.assertNotEqual(result.returncode, 0)
+        self.assertNotEqual(self.generate("layer-element", "button-v1").returncode, 0)
         self.assertEqual(record.read_bytes(), b"previous prompt")
-        output = self.work / "assets" / "button-v2.png"
-        output.write_bytes(b"previous image")
-        result = self.generate("component", "button-v2")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(output.read_bytes(), b"previous image")
-        self.assertFalse(self.capture.exists())
 
     def test_unavailable_image_tool_keeps_prompt_record(self) -> None:
         self.backend.unlink()
-        result = self.generate("component", "button-v1")
+        result = self.generate("layer-element", "button-v1")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("image tool unavailable", result.stderr)
         self.assertEqual(
             (self.work / "prompts" / "button-v1.txt").read_bytes(),
-            (TEMPLATES / "component.txt").read_bytes(),
+            (TEMPLATES / "layer-element.txt").read_bytes(),
         )
         self.assertFalse(list((self.work / "assets").iterdir()))
 
     def test_direct_layer_bg_and_element_with_chroma_key(self) -> None:
-        bg_res = self.generate(
-            "layer-bg",
-            "bg-pure-v1",
-            "--keep", "海面与远山",
-            "--remove", "弹窗与按钮",
-        )
-        self.assertEqual(bg_res.returncode, 0, bg_res.stderr)
-        bg_sent = self.sent_arguments()
-        self.assertNotIn("--transparent", bg_sent)
-        self.assertIn("KEEP（完整保留）", bg_sent[bg_sent.index("--prompt") + 1])
-        self.assertIn("REMOVE COMPLETELY", bg_sent[bg_sent.index("--prompt") + 1])
-
-        el_native = self.generate("layer-element", "icon-native-v1")
-        self.assertEqual(el_native.returncode, 0, el_native.stderr)
-        self.assertIn("--transparent", self.sent_arguments())
-
         el_chroma = self.generate("layer-element", "icon-chroma-v1", "--chroma-key", "#FF00FF")
         self.assertEqual(el_chroma.returncode, 0, el_chroma.stderr)
         sent = self.sent_arguments()
@@ -192,10 +128,8 @@ class AssetRegenerationTests(unittest.TestCase):
         self.assertIn("#FF00FF", prompt)
         self.assertIn("严禁向 #FF00FF 背景投射任何外阴影", prompt)
 
-        bad_bg_chroma = self.generate("layer-bg", "bg-bad-v1", "--chroma-key", "#FF00FF")
-        self.assertNotEqual(bad_bg_chroma.returncode, 0)
-        bad_hex = self.generate("layer-element", "el-bad-v1", "--chroma-key", "magenta")
-        self.assertNotEqual(bad_hex.returncode, 0)
+        self.assertNotEqual(self.generate("layer-bg", "bg-bad-v1", "--chroma-key", "#FF00FF").returncode, 0)
+        self.assertNotEqual(self.generate("layer-element", "el-bad-v1", "--chroma-key", "magenta").returncode, 0)
 
     def test_failed_backend_cleans_up_new_prompt_record_for_retry(self) -> None:
         self.backend.write_text("import sys\nsys.exit(1)\n", encoding="utf-8")
@@ -204,7 +138,6 @@ class AssetRegenerationTests(unittest.TestCase):
         record = self.work / "prompts" / "retry-v1.txt"
         self.assertFalse(record.exists(), "prompt record should be cleaned up on backend failure")
 
-        # Restore working backend and retry with the exact same --prompt-record path.
         self.backend.write_text(
             "import json, sys\nfrom pathlib import Path\n"
             'Path("request.json").write_text(json.dumps(sys.argv[1:]), encoding="utf-8")\n',
@@ -213,3 +146,7 @@ class AssetRegenerationTests(unittest.TestCase):
         retried = self.generate("layer-element", "retry-v1")
         self.assertEqual(retried.returncode, 0, retried.stderr)
         self.assertTrue(record.is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

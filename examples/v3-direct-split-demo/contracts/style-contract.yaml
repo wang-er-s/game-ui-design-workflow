@@ -1,0 +1,15 @@
+schema_version: 1
+project_id: v3-direct-split-demo
+status: approved
+platform:
+  reference_size:
+  - 240
+  - 320
+visual:
+  theme: ocean
+  mood: bright
+colors:
+  primary: '#FFA514'
+typography: {}
+geometry: {}
+effects: {}

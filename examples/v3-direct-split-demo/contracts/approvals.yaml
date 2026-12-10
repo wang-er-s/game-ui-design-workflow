@@ -1,0 +1,28 @@
+schema_version: 1
+project_id: v3-direct-split-demo
+approvals:
+- gate: constraints
+  target: project
+  quote: 确认约束
+  recorded_at: '2026-12-10'
+- gate: page-selection
+  target: home
+  asset: page-home-v1
+  asset_sha256: 399c0ae05ce7d288aacb464557014db898d173841972032670a5bbe1240bf510
+  quote: 用这张
+  recorded_at: '2026-12-10'
+- gate: page-final
+  target: home
+  asset: page-home-v1
+  asset_sha256: 399c0ae05ce7d288aacb464557014db898d173841972032670a5bbe1240bf510
+  quote: 页面确认
+  recorded_at: '2026-12-10'
+- gate: delivery
+  target: pkg-demo-v1
+  asset: pkg-demo-v1
+  asset_sha256: cc7bc7181bd53afb934acff420ae75d13e8f3331f1e44467f7e47c0084ccd7d7
+  layout_path: layout.json
+  layout_sha256: a37f28f6a16a32ed5fbdafb9e1cb82c2e89bb958d08acf8b5a46ca4283b6542b
+  images_sha256: 576c3b5d74c3f812eaa83f0eabec307c4fa0894af1dab1146f429163bf32b652
+  quote: 交付验收通过
+  recorded_at: '2026-12-10'

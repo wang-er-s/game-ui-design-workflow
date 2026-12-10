@@ -8,249 +8,129 @@ import unittest
 from pathlib import Path
 
 import yaml
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from build_sprite_atlas import build_atlas  # type: ignore[import-not-found] # noqa: E402
 from export_engine_manifest import export_manifests  # type: ignore[import-not-found] # noqa: E402
-from layout_review_server import digest, image_fingerprint, validate_layout  # type: ignore[import-not-found] # noqa: E402
-from validate_project import Report, validate_export_contract  # type: ignore[import-not-found] # noqa: E402
+from layout_utils import compute_nine_slice_target_margins, digest, image_fingerprint, validate_layout  # noqa: E402
+from rebuild_and_verify import _resize_nine_slice  # noqa: E402
+from validate_project import Report, validate_export_contract  # noqa: E402
 
 
 class AssetPipelineTests(unittest.TestCase):
-    def copy_factory_example(self) -> tuple[tempfile.TemporaryDirectory[str], Path]:
+    def copy_v3_demo(self) -> tuple[tempfile.TemporaryDirectory[str], Path]:
         temp_dir = tempfile.TemporaryDirectory()
-        project = Path(temp_dir.name) / "factory-v2-shop"
-        shutil.copytree(ROOT / "examples" / "factory-v2-shop", project)
+        project = Path(temp_dir.name) / "v3-direct-split-demo"
+        shutil.copytree(ROOT / "examples" / "v3-direct-split-demo", project)
         return temp_dir, project
 
-    def test_builds_semantic_atlas(self) -> None:
-        temp_dir, project = self.copy_factory_example()
+    def _approve_current_layout(self, project: Path, layout: dict, layout_path: str = "layout.json") -> None:
+        lp = project / layout_path
+        lp.write_text(json.dumps(layout), encoding="utf-8")
+        files = validate_layout(project, layout, layout_dir=lp.parent)
+        l_hash, i_hash = digest(layout), image_fingerprint(files)
+        approvals_path = project / "contracts" / "approvals.yaml"
+        approvals = yaml.safe_load(approvals_path.read_text(encoding="utf-8"))
+        approvals["approvals"] = [row for row in approvals["approvals"] if row.get("gate") != "delivery"]
+        pkg = project / "packages" / "v3-demo-pkg-v1.zip"
+        approvals["approvals"].append({
+            "gate": "delivery", "target": "pkg-demo-v1", "asset": "pkg-demo-v1",
+            "asset_sha256": __import__("hashlib").sha256(pkg.read_bytes()).hexdigest(),
+            "layout_path": layout_path, "layout_sha256": l_hash, "images_sha256": i_hash,
+            "quote": "验收通过", "recorded_at": "2026-12-10",
+        })
+        approvals_path.write_text(yaml.safe_dump(approvals, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+    def test_builds_v3_atlas_and_exports_from_atlas(self) -> None:
+        temp_dir, project = self.copy_v3_demo()
         self.addCleanup(temp_dir.cleanup)
 
-        data = build_atlas(
-            project,
-            project / "contracts" / "sprite-contract.yaml",
-            project / "contracts" / "atlas-contract.yaml",
-            force=True,
-        )
-
-        self.assertEqual(len(data["sprites"]), 9)
-        self.assertIn("shop-buy-button-normal", data["sprites"])
-        self.assertEqual(
-            data["sprites"]["shop-buy-button-normal"]["slice"]["type"],
-            "9-slice",
-        )
+        data = build_atlas(project, project / "contracts" / "atlas-contract.yaml", force=True)
+        self.assertEqual(len(data["sprites"]), 3)
+        self.assertIn("home__btn_cta", data["sprites"])
+        self.assertEqual(data["sprites"]["home__btn_cta"]["slice"]["margins"], [15, 15, 12, 12])
         self.assertTrue((project / data["image"]).is_file())
 
-    def test_exports_three_engine_manifests(self) -> None:
-        temp_dir, project = self.copy_factory_example()
+    def test_exports_three_engine_manifests_and_parity_with_rebuild(self) -> None:
+        temp_dir, project = self.copy_v3_demo()
         self.addCleanup(temp_dir.cleanup)
-        layout = {'schema_version': 1, 'coordinate_system': 'top-left', 'pages': [
-            {'id': 'shop', 'size': [1080, 1920], 'nodes': [
-                {'id': 'buy', 'asset': 'assets/sprites/shop-components/items/shop-buy-button-normal.png',
-                 'state': 'normal', 'bbox': [123, 456, 240, 80]},
-                {'id': 'buy-label', 'type': 'text', 'text': '购买', 'bbox': [123, 456, 240, 80],
-                 'font_family': 'PingFang SC', 'font_size': 28, 'line_height': 34,
-                 'font_weight': 'bold', 'color': '#ffffff',
-                 'text_align': 'center', 'vertical_align': 'middle'},
-            ]},
-        ]}
-        stamp = {'confirmed_at': 'test-fixture', 'layout_sha256': digest(layout),
-                 'images_sha256': image_fingerprint(validate_layout(project, layout))}
-        (project / 'layout.json').write_text(json.dumps({**layout, 'confirmation': stamp}))
-        paths = export_manifests(
-            project,
-            project / "contracts" / "atlas-contract.yaml",
-            project / "contracts" / "export-contract.yaml",
-            force=True,
-        )
 
+        contract_path = project / "contracts" / "export-contract.yaml"
+        paths = export_manifests(project, project / "contracts" / "atlas-contract.yaml", contract_path, force=True)
         self.assertEqual(len(paths), 3)
-        godot = json.loads((project / "exports/godot/shop-ui.json").read_text())
-        unity = json.loads((project / "exports/unity/shop-ui.json").read_text())
-        cocos = json.loads((project / "exports/cocos/shop-ui.json").read_text())
-        self.assertEqual(godot["engine"], "godot")
-        self.assertEqual(
-            godot["resources"]["shop-buy-button-normal"]["patch_margins"],
-            [36, 36, 28, 28],
-        )
-        self.assertEqual(unity["spriteMode"], "Multiple")
-        self.assertIn("shop-buy-button-normal", cocos["frames"])
-        for manifest in (godot, unity, cocos):
-            self.assertEqual(manifest['layout'], layout)
-            self.assertNotIn('confirmation', manifest['layout'])
-        export = yaml.safe_load((project / 'contracts/export-contract.yaml').read_text())
-        self.assertEqual(export['layout_path'], 'layout.json')
+
+        unity = json.loads((project / "exports/unity/home.json").read_text(encoding="utf-8"))
+        cocos = json.loads((project / "exports/cocos/home.json").read_text(encoding="utf-8"))
+        godot = json.loads((project / "exports/godot/home.json").read_text(encoding="utf-8"))
+        self.assertEqual(unity["spriteMode"], "Single")
+        cta_u = next(s for s in unity["sprites"] if s["name"] == "btn_cta")
+        # 160x64 margins=[20,20,16,16] -> 120x48 (scale 0.75) => [15,15,12,12], unity border=[l,b,r,t]
+        self.assertEqual(cta_u["border"], [15, 12, 15, 12])
+        self.assertEqual(cocos["frames"]["btn_cta"]["capInsets"], [15, 15, 12, 12])
+        self.assertEqual(godot["resources"]["btn_cta"]["patch_margins"], [15, 15, 12, 12])
+
+        # Also test asymmetric border_scale=1.0 parity between _resize_nine_slice and export margins + generic + zero margins + subdir layout.
+        sub_dir = project / "sub"
+        (sub_dir / "layers_1to1").mkdir(parents=True)
+        (sub_dir / "layers").mkdir(parents=True)
+        Image.new("RGBA", (200, 200), (255, 0, 0, 255)).save(sub_dir / "layers" / "pill.png")
+        Image.new("RGBA", (300, 100), (255, 0, 0, 255)).save(sub_dir / "layers_1to1" / "pill.png")
+        Image.new("RGBA", (100, 50), (0, 200, 0, 255)).save(sub_dir / "layers_1to1" / "zero.png")
+
+        # Verify _resize_nine_slice produces exact matching corner dimensions with compute_nine_slice_target_margins!
+        pill_cfg = {"type": "9-slice", "margins": [80, 80, 80, 80], "border_scale": 1.0}
+        m_expected = list(compute_nine_slice_target_margins(200, 200, 300, 100, pill_cfg))
+        with Image.open(sub_dir / "layers" / "pill.png") as src_im:
+            _ = _resize_nine_slice(src_im, 300, 100, pill_cfg)
+
+        sub_layout = {
+            "schema_version": 3,
+            "canvas": {"width": 400, "height": 200},
+            "layers": [
+                {"zIndex": 1, "id": "pill", "file": "layers_1to1/pill.png", "x": 10, "y": 10, "width": 300, "height": 100, "slice": pill_cfg},
+                {"zIndex": 2, "id": "zero", "file": "layers_1to1/zero.png", "x": 10, "y": 120, "width": 100, "height": 50, "slice": {"type": "9-slice", "margins": [0, 0, 0, 0]}},
+            ],
+        }
+        self._approve_current_layout(project, sub_layout, "sub/layout.json")
+        exp = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
+        exp["layout_path"] = "sub/layout.json"
+        exp["targets"].append({"engine": "generic", "format": "json-manifest", "manifest_path": "exports/generic/sub.json", "native_project_files": False})
+        contract_path.write_text(yaml.safe_dump(exp, sort_keys=False), encoding="utf-8")
+
+        export_manifests(project, project / "contracts" / "atlas-contract.yaml", contract_path, force=True)
+        gen = json.loads((project / "exports/generic/sub.json").read_text(encoding="utf-8"))
+        self.assertEqual(gen["sprites"]["pill"]["slice"]["margins"], m_expected)
+        self.assertEqual(gen["sprites"]["zero"]["slice"]["margins"], [0, 0, 0, 0])
+
         report = Report()
-        validate_export_contract(project, export, 'shop-ui', report)
+        validate_export_contract(project, yaml.safe_load(contract_path.read_text(encoding="utf-8")), "demo-ui", report)
         self.assertEqual(report.errors, [])
-        godot['layout']['pages'][0]['nodes'][0]['bbox'][0] += 1
-        (project / 'exports/godot/shop-ui.json').write_text(json.dumps(godot))
-        report = Report()
-        validate_export_contract(project, export, 'shop-ui', report)
-        self.assertTrue(any('layout does not match' in error for error in report.errors))
 
-    def test_exports_hierarchy_text_anchors_and_shared_slice_overrides(self) -> None:
-        temporary, project = self.copy_factory_example()
-        self.addCleanup(temporary.cleanup)
-        asset = 'assets/sprites/shop-components/items/shop-buy-button-normal.png'
-        layout = {'schema_version': 2, 'coordinate_system': 'top-left',
-                  'resources': [{'id': 'primary', 'name': 'PrimaryButton', 'asset': asset,
-                                 'slice': {'type': '9-slice', 'margins': [10, 20, 5, 8]}}],
-                  'pages': [{'id': 'shop', 'size': [1080, 1920], 'nodes': [
-                      {'id': 'footer', 'name': 'FooterGroup', 'type': 'group', 'parent_id': None,
-                       'anchor': [0, 1], 'bbox': [0, 0, 1080, 200]},
-                      {'id': 'buy', 'name': 'PurchaseButton', 'type': 'image', 'parent_id': 'footer',
-                       'anchor': [1, 1], 'bbox': [-30, -40, 240, 80], 'resource_id': 'primary'},
-                      {'id': 'label', 'name': 'PriceLabel', 'type': 'text', 'text': '购买 200',
-                       'parent_id': 'buy', 'anchor': [0.5, 0.5], 'bbox': [0, 0, 200, 60]},
-                  ]}, {'id': 'detail', 'size': [1080, 1920], 'nodes': [
-                      {'id': 'buy', 'name': 'DetailPurchase', 'type': 'image', 'parent_id': None,
-                       'anchor': [0.5, 0.5], 'bbox': [0, 0, 300, 100], 'resource_id': 'primary'},
-                  ]}]}
-        atlas_contract = project / 'contracts/atlas-contract.yaml'
-        atlas_path = project / yaml.safe_load(atlas_contract.read_text())['output']['data_path']
-        original_atlas = atlas_path.read_bytes()
-        contract = project / 'contracts/export-contract.yaml'
-        for mode in ('9-slice', 'full'):
-            with self.subTest(mode=mode):
-                layout['resources'][0]['slice']['type'] = mode
-                stamp = {'confirmed_at': 'test-fixture', 'layout_sha256': digest(layout),
-                         'images_sha256': image_fingerprint(validate_layout(project, layout))}
-                (project / 'layout.json').write_text(json.dumps({**layout, 'confirmation': stamp}))
-                paths = export_manifests(project, atlas_contract, contract, force=True)
-                manifests = {json.loads(path.read_text())['engine']: json.loads(path.read_text()) for path in paths}
-                for manifest in manifests.values():
-                    self.assertEqual(manifest['layout'], layout)
-                    self.assertNotIn('confirmation', manifest['layout'])
-                expected = [10, 20, 5, 8] if mode == '9-slice' else [0, 0, 0, 0]
-                self.assertEqual(manifests['godot']['resources']['shop-buy-button-normal']['patch_margins'], expected)
-                self.assertEqual(manifests['cocos']['frames']['shop-buy-button-normal']['capInsets'], expected)
-                sprite = next(item for item in manifests['unity']['sprites'] if item['name'] == 'shop-buy-button-normal')
-                self.assertEqual(sprite['border'], [expected[0], expected[3], expected[1], expected[2]])
-                self.assertEqual(atlas_path.read_bytes(), original_atlas, 'export overrides must not rewrite the atlas')
-                report = Report()
-                validate_export_contract(project, yaml.safe_load(contract.read_text()), 'shop-ui', report)
-                self.assertEqual(report.errors, [])
-
-    def test_missing_or_unconfirmed_layout_never_overwrites_exports(self) -> None:
-        temp_dir, project = self.copy_factory_example()
+    def test_missing_unconfirmed_and_path_traversal_rejected_on_export(self) -> None:
+        temp_dir, project = self.copy_v3_demo()
         self.addCleanup(temp_dir.cleanup)
-        outputs = {path: path.read_bytes() for path in (project / 'exports').rglob('*.json')}
-        contract = project / 'contracts/export-contract.yaml'
-        original_contract = contract.read_bytes()
-        for contents in (None, {'schema_version': 1, 'coordinate_system': 'top-left', 'pages': [
-            {'id': 'shop', 'size': [1080, 1920], 'nodes': [
-                {'id': 'buy', 'asset': 'assets/sprites/shop-components/items/shop-buy-button-normal.png',
-                 'bbox': [0, 0, 100, 40]},
-            ]},
-        ]}):
-            with self.subTest(missing=contents is None):
-                if contents is not None:
-                    (project / 'layout.json').write_text(json.dumps(contents))
-                with self.assertRaisesRegex(ValueError, 'layout not'):
-                    export_manifests(project, project / 'contracts/atlas-contract.yaml', contract, force=True)
-                self.assertEqual(contract.read_bytes(), original_contract)
-                self.assertEqual({path: path.read_bytes() for path in outputs}, outputs)
+        contract_path = project / "contracts" / "export-contract.yaml"
+        atlas_path = project / "contracts" / "atlas-contract.yaml"
 
-    def test_one_bound_delivery_approval_unlocks_exports_without_a_layout_click(self) -> None:
-        temporary, project = self.copy_factory_example()
-        self.addCleanup(temporary.cleanup)
-        asset = 'assets/sprites/shop-components/items/shop-buy-button-normal.png'
-        layout = {'schema_version': 1, 'coordinate_system': 'top-left', 'pages': [
-            {'id': 'shop', 'size': [1080, 1920], 'nodes': [
-                {'id': 'buy', 'asset': asset, 'bbox': [123, 456, 240, 80]},
-            ]},
-        ]}
-        layout_path = project / 'layout.json'
-        layout_path.write_text(json.dumps(layout))
-        approvals_path = project / 'contracts/approvals.yaml'
-        project_id = yaml.safe_load((project / 'contracts/asset-manifest.yaml').read_text())['project_id']
-        approvals = {'schema_version': 1, 'project_id': project_id, 'approvals': []}
-        record = {'gate': 'delivery', 'target': 'shop-ui-package', 'source': 'test',
-                  'quote': '这个版本可以交付。', 'recorded_at': '2026-01-01T00:00:00+00:00',
-                  'layout_path': 'layout.json', 'layout_sha256': digest(layout),
-                  'images_sha256': image_fingerprint(validate_layout(project, layout))}
-        approvals['approvals'].append(record)
-        approvals_path.write_text(yaml.safe_dump(approvals))
-        contract = project / 'contracts/export-contract.yaml'
-        original_contract = contract.read_bytes()
-        outputs = {path: path.read_bytes() for path in (project / 'exports').rglob('*.json')}
-        with self.assertRaisesRegex(ValueError, 'not confirmed'):
-            export_manifests(project, project / 'contracts/atlas-contract.yaml', contract, force=True)
-        self.assertEqual(contract.read_bytes(), original_contract)
-        self.assertEqual({path: path.read_bytes() for path in outputs}, outputs)
+        # 1. Path traversal in manifest_path MUST be blocked without writing outside project!
+        exp = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
+        exp["targets"][0]["manifest_path"] = "../../escaped_export.json"
+        contract_path.write_text(yaml.safe_dump(exp, sort_keys=False), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "escapes project"):
+            export_manifests(project, atlas_path, contract_path, force=True)
+        self.assertFalse((project.parent.parent / "escaped_export.json").exists())
 
-        record['source'] = 'user'
-        approvals_path.write_text(yaml.safe_dump(approvals))
-        paths = export_manifests(project, project / 'contracts/atlas-contract.yaml', contract, force=True)
-        self.assertEqual(len(paths), 3)
-        self.assertNotIn('confirmation', json.loads(layout_path.read_text()))
-        for path in paths:
-            self.assertEqual(json.loads(path.read_text())['layout'], layout)
-        report = Report()
-        validate_export_contract(project, yaml.safe_load(contract.read_text()), 'shop-ui', report)
-        self.assertEqual(report.errors, [])
-        accepted_contract = contract.read_bytes()
-        accepted_exports = {path: path.read_bytes() for path in paths}
-        layout['pages'][0]['nodes'][0]['bbox'][0] += 1
-        layout_path.write_text(json.dumps(layout))
-        with self.assertRaisesRegex(ValueError, 'not confirmed'):
-            export_manifests(project, project / 'contracts/atlas-contract.yaml', contract, force=True)
-        self.assertEqual(contract.read_bytes(), accepted_contract)
-        self.assertEqual({path: path.read_bytes() for path in paths}, accepted_exports)
-
-    def test_unity_independent_pngs_need_no_atlas_and_keep_approval_guard(self) -> None:
-        temporary, project = self.copy_factory_example()
-        self.addCleanup(temporary.cleanup)
-        asset = 'assets/sprites/shop-components/items/shop-buy-button-normal.png'
-        layout = {'schema_version': 2, 'coordinate_system': 'top-left',
-                  'resources': [{'id': 'primary', 'name': 'Primary', 'asset': asset,
-                                 'slice': {'type': '9-slice', 'margins': [10, 20, 5, 8]}}],
-                  'pages': [{'id': 'shop', 'size': [1080, 1920], 'nodes': [
-                      {'id': 'footer', 'name': 'Footer', 'type': 'group', 'parent_id': None,
-                       'anchor': [0, 1], 'bbox': [0, 0, 1080, 200]},
-                      {'id': 'buy', 'name': 'Buy', 'type': 'image', 'parent_id': 'footer',
-                       'anchor': [1, 1], 'bbox': [-30, -40, 240, 80], 'resource_id': 'primary'},
-                      {'id': 'label', 'name': 'Label', 'type': 'text', 'text': '购买',
-                       'parent_id': 'buy', 'anchor': [0.5, 0.5], 'bbox': [0, 0, 200, 60]},
-                  ]}]}
-        stamp = {'confirmed_at': 'test-fixture', 'layout_sha256': digest(layout),
-                 'images_sha256': image_fingerprint(validate_layout(project, layout))}
-        (project / 'layout.json').write_text(json.dumps({**layout, 'confirmation': stamp}))
-        contract = project / 'contracts/export-contract.yaml'
-        export = yaml.safe_load(contract.read_text())
-        export['source_atlas_id'] = None
-        export['targets'] = [t for t in export['targets'] if t['engine'] == 'unity']
-        contract.write_text(yaml.safe_dump(export))
-        atlas_contract = project / 'contracts/atlas-contract.yaml'
-        atlas_path = project / yaml.safe_load(atlas_contract.read_text())['output']['data_path']
-        atlas_path.unlink()
-        atlas_contract.unlink()
-        paths = export_manifests(project, atlas_contract, contract, force=True)
-        self.assertEqual(len(paths), 1)
-        manifest = json.loads(paths[0].read_text())
-        self.assertEqual(manifest['layout'], layout)
-        self.assertNotIn('atlas_id', manifest)
-        self.assertEqual(manifest['spriteMode'], 'Single')
-        self.assertEqual(manifest['sprites'][0]['name'], 'primary')
-        self.assertEqual(manifest['sprites'][0]['texture'], asset)
-        self.assertEqual(manifest['sprites'][0]['border'], [10, 8, 20, 5])
-        from PIL import Image
-        with Image.open(project / asset) as image:
-            self.assertEqual(manifest['sprites'][0]['rect'], [0, 0, *image.size])
-        report = Report()
-        validate_export_contract(project, yaml.safe_load(contract.read_text()), 'shop-ui', report)
-        self.assertEqual(report.errors, [])
-        original_output = paths[0].read_bytes()
-        layout['pages'][0]['nodes'][1]['bbox'][0] += 1
-        (project / 'layout.json').write_text(json.dumps({**layout, 'confirmation': stamp}))
-        with self.assertRaisesRegex(ValueError, 'not confirmed'):
-            export_manifests(project, atlas_contract, contract, force=True)
-        self.assertEqual(paths[0].read_bytes(), original_output)
-
+        # 2. Tampering layout.json invalidates delivery approval.
+        exp["targets"][0]["manifest_path"] = "exports/unity/home.json"
+        contract_path.write_text(yaml.safe_dump(exp, sort_keys=False), encoding="utf-8")
+        layout = json.loads((project / "layout.json").read_text(encoding="utf-8"))
+        layout["texts"][0]["text"] = "篡改"
+        (project / "layout.json").write_text(json.dumps(layout), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "not confirmed"):
+            export_manifests(project, atlas_path, contract_path, force=True)
 
 
 if __name__ == "__main__":

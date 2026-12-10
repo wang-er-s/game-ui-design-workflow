@@ -7,7 +7,7 @@
 - [ ] [input] 确认设计分辨率（宽 × 高 px）、页面清单、文字/功能要求及入口类型（入口 A：已确认原图；入口 B：画风参考 + 线框图）
 - [ ] [spec] 更新 `spec.md`、`contracts/style-contract.yaml` 与 `contracts/screen-contract.yaml`；列出跨页公共元素清单（`reusable: true`）记入 `contracts/component-contract.yaml`
 - [ ] [approval] 入口 A 登记源图路径、SHA-256 与用户指定原话（`constraints` / `page-selection` / `page-final`）；入口 B 停下完成 `constraints` 确认
-- [ ] [execution] 委派 subagent 时按 `docs/SUBAGENT_EXECUTION.zh-CN.md` 记录执行模型、会话 ID 与写入范围（不委派则注明不适用）
+- [ ] [execution] 委派 subagent 时按 `skills/game-ui-workflow/references/subagent-execution.md` 记录执行模型、会话 ID 与写入范围（不委派则注明不适用）
 
 ## 2. 页面概念视觉（仅入口 B；入口 A 标为不适用）
 
@@ -28,7 +28,6 @@
 ## 4. 多页共享与可选工具（按需；单页注明不适用）
 
 - [ ] [shared] 多页公共素材用 `scripts/asset_library.py build --from-shared-dir <shared_dir> [--shared-manifest <manifest>] --output contracts/asset-library.json` 登记，核对全部引用页 `shared_ref` 指向同一高清资产；汇总多页 v3 `layout.json` 并运行 `scripts/rebuild_and_verify.py --build-overview <layout.json> --out-html verification/all_pages_overview.html --project specs/{{PROJECT_ID}} --shared-library contracts/asset-library.json` 生成多页离线总览验收台与根级 `verification/verification_report.json`（含 `layout_sha256`、`images_sha256`）；若用户要求中途审核则运行 `shared_resource_review_server.py` 并记 `shared-assets`
-- [ ] [optional] 若用户要求交互调整 Hierarchy/九宫格切线，运行 `scripts/layout_review_server.py`；若使用雪碧图模式，更新 `sprite-contract.yaml`
 
 ## 5. 交付验收、按需引擎导出与严格校验
 

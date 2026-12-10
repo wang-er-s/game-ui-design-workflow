@@ -12,15 +12,23 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
-import sys
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from PIL import Image
 
-HEX_COLOR_RE = re.compile(r"^#?([0-9a-fA-F]{6})$")
+from layout_utils import parse_hex_color
+
+
+def _resize_bg_to_ref(bg_im: Image.Image, target_size: tuple[int, int], label: str) -> tuple[Image.Image, list[int] | None]:
+    if bg_im.size == target_size:
+        return bg_im, None
+    orig_ratio = target_size[0] / target_size[1]
+    bg_ratio = bg_im.width / bg_im.height
+    if abs(orig_ratio - bg_ratio) / orig_ratio <= 0.02:
+        return bg_im.resize(target_size, Image.Resampling.LANCZOS), [bg_im.width, bg_im.height]
+    raise ValueError(f"image sizes differ with mismatched aspect ratio: orig={target_size} vs {label}={bg_im.size}")
 
 
 def parse_roi(value: str, width: int, height: int) -> tuple[int, int, int, int]:
@@ -35,14 +43,6 @@ def parse_roi(value: str, width: int, height: int) -> tuple[int, int, int, int]:
     x1 = max(x0 + 1, min(x + w, width))
     y1 = max(y0 + 1, min(y + h, height))
     return x0, y0, x1 - x0, y1 - y0
-
-
-def parse_hex_color(value: str) -> tuple[int, int, int]:
-    match = HEX_COLOR_RE.fullmatch(value.strip())
-    if not match:
-        raise ValueError(f"invalid hex color {value!r}; expected #RRGGBB")
-    raw = match.group(1)
-    return (int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16))
 
 
 def _largest_significant_mask(binary: np.ndarray) -> np.ndarray:
@@ -249,20 +249,9 @@ def measure_diff_region(
 
 
 def cmd_diff_bg(args: argparse.Namespace) -> dict[str, Any]:
-    bg_resized_from: list[int] | None = None
     with Image.open(args.orig) as orig_im, Image.open(args.bg) as bg_im:
         orig_rgb = orig_im.convert("RGB")
-        bg_rgb = bg_im.convert("RGB")
-        if orig_rgb.size != bg_rgb.size:
-            orig_ratio = orig_rgb.width / orig_rgb.height
-            bg_ratio = bg_rgb.width / bg_rgb.height
-            if abs(orig_ratio - bg_ratio) / orig_ratio <= 0.02:
-                bg_resized_from = [bg_rgb.width, bg_rgb.height]
-                bg_rgb = bg_rgb.resize(orig_rgb.size, Image.Resampling.LANCZOS)
-            else:
-                raise ValueError(
-                    f"image sizes differ with mismatched aspect ratio: orig={orig_rgb.size} vs bg={bg_rgb.size}"
-                )
+        bg_rgb, bg_resized_from = _resize_bg_to_ref(bg_im.convert("RGB"), orig_rgb.size, "bg")
         w, h = orig_rgb.size
         rx, ry, rw, rh = parse_roi(args.roi, w, h)
         orig_roi = np.array(
@@ -341,22 +330,13 @@ def cmd_match_bg(args: argparse.Namespace) -> dict[str, Any]:
     if s_min <= 0 or s_max < s_min:
         raise ValueError("invalid --scale-range bounds")
 
-    bg_resized_from: list[int] | None = None
     with Image.open(args.pure_bg) as bg_im, Image.open(args.layer) as layer_im:
         bg_rgb_im = bg_im.convert("RGB")
+        bg_resized_from: list[int] | None = None
         if getattr(args, "orig", None) is not None:
             with Image.open(args.orig) as orig_im:
                 orig_size = orig_im.size
-            if bg_rgb_im.size != orig_size:
-                orig_ratio = orig_size[0] / orig_size[1]
-                bg_ratio = bg_rgb_im.width / bg_rgb_im.height
-                if abs(orig_ratio - bg_ratio) / orig_ratio <= 0.02:
-                    bg_resized_from = [bg_rgb_im.width, bg_rgb_im.height]
-                    bg_rgb_im = bg_rgb_im.resize(orig_size, Image.Resampling.LANCZOS)
-                else:
-                    raise ValueError(
-                        f"image sizes differ with mismatched aspect ratio: orig={orig_size} vs pure_bg={bg_rgb_im.size}"
-                    )
+            bg_rgb_im, bg_resized_from = _resize_bg_to_ref(bg_rgb_im, orig_size, "pure_bg")
         bw, bh = bg_rgb_im.size
         if args.roi:
             rx, ry, rw, rh = parse_roi(args.roi, bw, bh)
@@ -446,11 +426,20 @@ def cmd_match_bg(args: argparse.Namespace) -> dict[str, Any]:
             x_hi = min(rw - tw, base_x + search_r)
             y_lo = max(0, base_y - search_r)
             y_hi = min(rh - th, base_y + search_r)
+            if x_lo > x_hi:
+                x_lo = max(0, rw - tw)
+                x_hi = max(0, rw - tw)
+            if y_lo > y_hi:
+                y_lo = max(0, rh - th)
+                y_hi = max(0, rh - th)
             for y in range(y_lo, y_hi + 1, fine_stride):
                 for x in range(x_lo, x_hi + 1, fine_stride):
                     mae = _masked_mae(full_bg[y : y + th, x : x + tw], trgb, tmask)
                     if mae < best[0]:
                         best = (mae, float(scale), x, y, tw, th)
+
+    if best[0] >= 1e8:
+        raise ValueError("match-bg could not evaluate any valid template window within --roi")
 
     # Final 1px polish around the best match.
     _, b_scale, bx, by, bw_t, bh_t = best
@@ -483,7 +472,9 @@ def cmd_match_bg(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _extract_layout_items(data: dict[str, Any]) -> tuple[int, int, dict[str, dict[str, float]]]:
-    """Read canvas (width, height) and {id: {x, y, width, height}} from SOP or v1/v2 layout.json."""
+    """Read canvas (width, height) and {id: {x, y, width, height}} from a single-page v3 layout.json."""
+    if isinstance(data.get("pages"), list) and "layers" not in data:
+        raise ValueError("check-symmetry expects a single-page v3 layout.json (pass pages/<page_id>/layout.json for multi-page projects)")
     items: dict[str, dict[str, float]] = {}
     if isinstance(data.get("canvas"), dict) and isinstance(data.get("layers"), list):
         canvas_w = int(data["canvas"]["width"])
@@ -497,21 +488,7 @@ def _extract_layout_items(data: dict[str, Any]) -> tuple[int, int, dict[str, dic
                     "height": float(layer["height"]),
                 }
         return canvas_w, canvas_h, items
-    if isinstance(data.get("pages"), list) and data["pages"]:
-        page = data["pages"][0]
-        canvas_w = int(page["size"][0])
-        canvas_h = int(page["size"][1])
-        for node in page.get("nodes", []):
-            if isinstance(node, dict) and isinstance(node.get("id"), str) and isinstance(node.get("bbox"), list):
-                x, y, w, h = node["bbox"]
-                items[node["id"]] = {
-                    "x": float(x),
-                    "y": float(y),
-                    "width": float(w),
-                    "height": float(h),
-                }
-        return canvas_w, canvas_h, items
-    raise ValueError("unrecognized layout.json structure")
+    raise ValueError("unrecognized layout.json structure (expected v3 canvas + layers)")
 
 
 def cmd_check_symmetry(args: argparse.Namespace) -> tuple[dict[str, Any], bool]:

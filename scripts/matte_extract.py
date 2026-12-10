@@ -23,16 +23,9 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from layout_utils import parse_hex_color
+
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
-HEX_COLOR_RE = re.compile(r"^#?([0-9a-fA-F]{6})$")
-
-
-def parse_hex_color(value: str) -> tuple[int, int, int]:
-    match = HEX_COLOR_RE.fullmatch(value.strip())
-    if not match:
-        raise ValueError(f"invalid hex color {value!r}; expected #RRGGBB")
-    raw = match.group(1)
-    return (int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16))
 
 
 def sample_border_color(rgb: np.ndarray) -> tuple[int, int, int]:
@@ -334,9 +327,20 @@ def _color_unmix_and_despill(
                 ba = np.clip(a_lb[fb_hit] / 0.85, 0.0, 1.0)
                 safe_a = np.maximum(ba, 0.05)[:, None]
                 unmixed = np.clip((pix[fb_hit] - (1.0 - ba[:, None]) * k[None, :]) / safe_a, 0.0, 255.0)
-                if key_family == "magenta":
-                    max_rb = np.maximum(unmixed[:, 0], unmixed[:, 2])
-                    unmixed[:, 1] = np.minimum(unmixed[:, 1], max_rb)
+                if strength > 0.0:
+                    if key_family == "magenta":
+                        spill = np.maximum(0.0, np.minimum(unmixed[:, 0], unmixed[:, 2]) - unmixed[:, 1])
+                        unmixed[:, 0] = np.clip(unmixed[:, 0] - 0.5 * strength * spill, 0.0, 255.0)
+                        unmixed[:, 2] = np.clip(unmixed[:, 2] - 0.5 * strength * spill, 0.0, 255.0)
+                    elif key_family == "green":
+                        spill = np.maximum(0.0, unmixed[:, 1] - np.maximum(unmixed[:, 0], unmixed[:, 2]))
+                        unmixed[:, 1] = np.clip(unmixed[:, 1] - 0.5 * strength * spill, 0.0, 255.0)
+                    elif key_family == "blue":
+                        spill = np.maximum(0.0, unmixed[:, 2] - np.maximum(unmixed[:, 0], unmixed[:, 1]))
+                        unmixed[:, 2] = np.clip(unmixed[:, 2] - 0.5 * strength * spill, 0.0, 255.0)
+                    elif key_family == "red":
+                        spill = np.maximum(0.0, unmixed[:, 0] - np.maximum(unmixed[:, 1], unmixed[:, 2]))
+                        unmixed[:, 0] = np.clip(unmixed[:, 0] - 0.5 * strength * spill, 0.0, 255.0)
                 out_rgb[f_ys, f_xs] = unmixed
                 alpha[f_ys, f_xs] = ba
         else:
@@ -627,14 +631,16 @@ def extract_matte_array(
     candidate, strict_hole, family = _key_masks(rgb, key_rgb, tolerance)
     if no_holes:
         strict_hole = np.zeros_like(candidate, dtype=bool)
-    bg_mask, holes_removed = _connected_bg_flood_fill(candidate, strict_hole)
-    # Preserve pre-existing transparent pixels when chroma-keying RGBA inputs.
-    if (input_alpha < 255).any():
-        bg_mask = bg_mask | (input_alpha <= alpha_threshold)
+    has_alpha = bool((input_alpha < 255).any())
+    native_transparent = (input_alpha <= alpha_threshold) if has_alpha else np.zeros(rgb.shape[:2], dtype=bool)
+    flood_bg, holes_removed = _connected_bg_flood_fill(candidate | native_transparent, strict_hole)
+    # Feed only chroma-key pixels to color unmixing so native transparent edges are never treated as key spill.
+    chroma_bg = flood_bg & (~native_transparent)
     extracted = _color_unmix_and_despill(
-        rgb, bg_mask, key_rgb, family, unmix_radius, despill_strength
+        rgb, chroma_bg, key_rgb, family, unmix_radius, despill_strength
     )
-    if (input_alpha < 255).any():
+    if has_alpha:
+        extracted[native_transparent, 3] = 0
         combined_alpha = np.round(extracted[:, :, 3].astype(np.float32) * (input_alpha.astype(np.float32) / 255.0))
         extracted[:, :, 3] = np.clip(combined_alpha, 0, 255).astype(np.uint8)
         extracted[extracted[:, :, 3] == 0, :3] = 0

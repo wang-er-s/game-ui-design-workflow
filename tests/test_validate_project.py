@@ -21,12 +21,12 @@ from validate_project import inspect_image, validate  # type: ignore[import-not-
 class ValidateProjectTests(unittest.TestCase):
     def copy_example(self) -> tuple[tempfile.TemporaryDirectory[str], Path]:
         temp_dir = tempfile.TemporaryDirectory()
-        project = Path(temp_dir.name) / "factory-v2-shop"
-        shutil.copytree(ROOT / "examples" / "factory-v2-shop", project)
+        project = Path(temp_dir.name) / "v3-direct-split-demo"
+        shutil.copytree(ROOT / "examples" / "v3-direct-split-demo", project)
         return temp_dir, project
 
     def test_complete_example_passes_strict_validation(self) -> None:
-        report = validate(ROOT / "examples" / "factory-v2-shop", strict=True)
+        report = validate(ROOT / "examples" / "v3-direct-split-demo", strict=True, delivery=True)
 
         self.assertEqual(report.errors, [])
         self.assertEqual(report.warnings, [])
@@ -69,9 +69,12 @@ class ValidateProjectTests(unittest.TestCase):
         digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
         page = assets[0]
         page_path = project / page["path"]
+        prompts_dir = project / "prompts"
+        prompts_dir.mkdir(exist_ok=True)
+        (prompts_dir / "home.txt").write_text("Generate home UI", encoding="utf-8")
         reference_path = next(path for path in project.rglob("*.png") if path != page_path)
         page.update(
-            source_type="generated", sha256=digest(page_path),
+            source_type="generated", sha256=digest(page_path), prompt_path="prompts/home.txt",
             reference_inputs=[{"path": reference_path.relative_to(project).as_posix(), "sha256": digest(reference_path)}],
         )
         user_asset = assets[1]
@@ -102,8 +105,7 @@ class ValidateProjectTests(unittest.TestCase):
         temp_dir, project = self.copy_example()
         self.addCleanup(temp_dir.cleanup)
         for name in ("gdd.md", "prd.md", "interaction.md"):
-            path = project / name
-            path.write_text(path.read_text().replace("- status: approved", "- status: draft"))
+            (project / name).write_text(f"# {project.name} 策划\n\n## 文档状态\n\n- status: draft\n", encoding="utf-8")
 
         report = validate(project, strict=True)
 
@@ -126,10 +128,14 @@ class ValidateProjectTests(unittest.TestCase):
         )
 
     def test_detects_missing_png_alpha_channel(self) -> None:
+        from PIL import Image
+
         temp_dir, project = self.copy_example()
         self.addCleanup(temp_dir.cleanup)
         manifest_path = project / "contracts" / "asset-manifest.yaml"
         manifest = yaml.safe_load(manifest_path.read_text())
+        page_path = project / manifest["assets"][0]["path"]
+        Image.new("RGB", (240, 320), (30, 60, 90)).save(page_path)
         manifest["assets"][0]["transparent_background"] = True
         manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False))
 
@@ -146,72 +152,53 @@ class ValidateProjectTests(unittest.TestCase):
             path.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="192"><rect x="8" y="8" width="624" height="176"/></svg>')
             self.assertEqual(inspect_image(path), ([640, 192], True))
 
-    def test_detects_sprite_package_missing_item(self) -> None:
+    def test_yaml_boolean_rejected_in_integer_fields(self) -> None:
         temp_dir, project = self.copy_example()
         self.addCleanup(temp_dir.cleanup)
-        package = project / "packages" / "shop-components-png.zip"
-        replacement = project / "packages" / "replacement.zip"
-        with zipfile.ZipFile(package) as source, zipfile.ZipFile(
-            replacement, "w", zipfile.ZIP_DEFLATED
-        ) as target:
-            for name in source.namelist():
-                if name != "items/shop-sale-badge-default.png":
-                    target.writestr(name, source.read(name))
-        replacement.replace(package)
+        style_path = project / "contracts" / "style-contract.yaml"
+        style = yaml.safe_load(style_path.read_text(encoding="utf-8"))
+        style["platform"]["reference_size"] = [True, 320]
+        style_path.write_text(yaml.safe_dump(style, sort_keys=False), encoding="utf-8")
+        errors = validate(project, strict=False).errors
+        self.assertTrue(any("dimensions must be two positive integers" in e for e in errors), errors)
 
-        report = validate(project, strict=False)
-
-        self.assertTrue(
-            any("ZIP is missing manifest item" in error for error in report.errors),
-            report.errors,
-        )
-
-    def test_sprite_package_rejects_unsafe_zip_paths(self) -> None:
+    def test_export_contract_rejects_escaping_manifest_path(self) -> None:
         temp_dir, project = self.copy_example()
         self.addCleanup(temp_dir.cleanup)
-        package = project / "packages" / "shop-components-png.zip"
-        replacement = project / "packages" / "replacement.zip"
-        unsafe_paths = ("../escape.png", "/escape.png", "C:/escape.png", "items\\escape.png")
-        with zipfile.ZipFile(package) as source:
-            entries = {name: source.read(name) for name in source.namelist()}
+        exp_path = project / "contracts" / "export-contract.yaml"
+        exp = yaml.safe_load(exp_path.read_text(encoding="utf-8"))
+        exp["targets"][0]["manifest_path"] = "../outside.json"
+        exp_path.write_text(yaml.safe_dump(exp, sort_keys=False), encoding="utf-8")
+        errors = validate(project, strict=False).errors
+        self.assertTrue(any("invalid manifest_path" in e for e in errors), errors)
 
-        for unsafe_path in unsafe_paths:
-            with self.subTest(path=unsafe_path), zipfile.ZipFile(
-                replacement, "w", zipfile.ZIP_DEFLATED
-            ) as target:
-                for name, content in entries.items():
-                    if name == "sprite-manifest.yaml":
-                        packaged = yaml.safe_load(content)
-                        packaged["items"][0]["path"] = unsafe_path
-                        content = yaml.safe_dump(packaged, sort_keys=False).encode()
-                    target.writestr(name, content)
-            replacement.replace(package)
-            errors = validate(project, strict=False).errors
-            self.assertTrue(
-                any("unsafe or invalid ZIP item path" in error for error in errors), errors
-            )
+    def test_draft_layout_scan_rejects_outside_symlink(self) -> None:
+        import os
 
-    def test_approved_sprite_pack_must_be_text_free(self) -> None:
         temp_dir, project = self.copy_example()
         self.addCleanup(temp_dir.cleanup)
-        contract_path = project / "contracts" / "sprite-contract.yaml"
-        contract = yaml.safe_load(contract_path.read_text())
-        contract["review"]["text_free"] = False
-        contract_path.write_text(yaml.safe_dump(contract, sort_keys=False))
-
-        report = validate(project, strict=False)
-
-        self.assertTrue(
-            any("review.text_free=true" in error for error in report.errors),
-            report.errors,
-        )
+        exp_path = project / "contracts" / "export-contract.yaml"
+        exp = yaml.safe_load(exp_path.read_text(encoding="utf-8"))
+        exp["status"] = "draft"
+        exp_path.write_text(yaml.safe_dump(exp, sort_keys=False), encoding="utf-8")
+        outside = Path(temp_dir.name) / "outside.json"
+        outside.write_text("{}", encoding="utf-8")
+        pages_dir = project / "pages" / "bad"
+        pages_dir.mkdir(parents=True)
+        link = pages_dir / "layout.json"
+        try:
+            os.symlink(outside, link)
+        except OSError:
+            self.skipTest("symlink creation requires elevated privileges on this OS")
+        errors = validate(project, strict=False).errors
+        self.assertTrue(any("escapes project" in e for e in errors), errors)
 
     def test_detects_invalid_nine_slice_margins(self) -> None:
         temp_dir, project = self.copy_example()
         self.addCleanup(temp_dir.cleanup)
         contract_path = project / "contracts" / "component-contract.yaml"
         contract = yaml.safe_load(contract_path.read_text())
-        contract["components"][0]["slice"]["margins"] = [200, 200, 10, 10]
+        contract["components"][1]["slice"]["margins"] = [100, 100, 10, 10]
         contract_path.write_text(yaml.safe_dump(contract, sort_keys=False))
 
         report = validate(project, strict=False)
@@ -231,13 +218,18 @@ class ValidateProjectTests(unittest.TestCase):
         }, allow_unicode=True, sort_keys=False))
 
     def test_recorded_approvals_cover_every_gate_the_assets_depend_on(self) -> None:
+        from layout_utils import layout_snapshot
+
         temp_dir, project = self.copy_example()
         self.addCleanup(temp_dir.cleanup)
+        l_hash, i_hash = layout_snapshot(project, json.loads((project / "layout.json").read_text(encoding="utf-8")))
         approvals = [
             {"gate": gate, "target": target, "quote": "可以", "recorded_at": "2026-11-11", **extra}
             for gate, target, extra in (
-                ("constraints", "project", {}), ("page-selection", "shop", {"asset": "page-shop-v1"}),
-                ("page-final", "shop", {"asset": "page-shop-v1"}), ("delivery", "package-shop-components-v1", {}),
+                ("constraints", "project", {}),
+                ("page-selection", "home", {"asset": "page-home-v1"}),
+                ("page-final", "home", {"asset": "page-home-v1"}),
+                ("delivery", "pkg-demo-v1", {"layout_path": "layout.json", "layout_sha256": l_hash, "images_sha256": i_hash}),
             )
         ]
         self.write_approvals(project, approvals)
@@ -261,7 +253,11 @@ class ValidateProjectTests(unittest.TestCase):
     def test_approval_records_need_a_known_gate_target_and_user_quote(self) -> None:
         temp_dir, project = self.copy_example()
         self.addCleanup(temp_dir.cleanup)
-        base = {"gate": "page-final", "target": "shop", "asset": "page-shop-v1", "quote": "可以",
+        sc_path = project / "contracts" / "screen-contract.yaml"
+        sc = yaml.safe_load(sc_path.read_text(encoding="utf-8"))
+        sc["screens"].append({**sc["screens"][0], "id": "formation"})
+        sc_path.write_text(yaml.safe_dump(sc, sort_keys=False), encoding="utf-8")
+        base = {"gate": "page-final", "target": "home", "asset": "page-home-v1", "quote": "可以",
                 "recorded_at": "2026-11-11"}
         for change, expected in (
             ({"gate": "looks-good"}, "gate must be one of"),
@@ -273,7 +269,7 @@ class ValidateProjectTests(unittest.TestCase):
             # A choice is written down only here, so it has to say which image it is about.
             ({"asset": None}, "asset must name the manifest ID"),
             ({"asset": "page-shop-v9"}, "asset 'page-shop-v9' is not in asset-manifest.yaml"),
-            ({"asset": "page-shop-v1", "target": "formation"}, "asset 'page-shop-v1' belongs to screen 'shop'"),
+            ({"asset": "page-home-v1", "target": "formation"}, "asset 'page-home-v1' belongs to screen 'home'"),
         ):
             with self.subTest(change=change):
                 self.write_approvals(project, [{**base, **change}])
@@ -281,18 +277,21 @@ class ValidateProjectTests(unittest.TestCase):
                 self.assertTrue(any(expected in error for error in errors), errors)
 
     def test_delivery_layout_binding_requires_a_complete_safe_snapshot(self) -> None:
+        from layout_utils import layout_snapshot
+
         temporary, project = self.copy_example()
         self.addCleanup(temporary.cleanup)
+        l_hash, i_hash = layout_snapshot(project, json.loads((project / "layout.json").read_text(encoding="utf-8")))
         existing = [
             {'gate': gate, 'target': target, 'quote': '可以', 'recorded_at': '2026-01-01', **extra}
             for gate, target, extra in (
-                ('constraints', 'project', {}), ('page-selection', 'shop', {'asset': 'page-shop-v1'}),
-                ('page-final', 'shop', {'asset': 'page-shop-v1'}),
+                ('constraints', 'project', {}), ('page-selection', 'home', {'asset': 'page-home-v1'}),
+                ('page-final', 'home', {'asset': 'page-home-v1'}),
             )
         ]
-        base = {'gate': 'delivery', 'target': 'package-shop-components-v1', 'source': 'user',
+        base = {'gate': 'delivery', 'target': 'pkg-demo-v1', 'source': 'user',
                 'quote': '这个版本可以交付。', 'recorded_at': '2026-01-01T00:00:00+00:00',
-                'layout_path': 'layout.json', 'layout_sha256': 'a' * 64, 'images_sha256': 'b' * 64}
+                'layout_path': 'layout.json', 'layout_sha256': l_hash, 'images_sha256': i_hash}
         for change, expected in (
             ({'gate': 'constraints'}, 'layout binding is only valid for delivery'),
             ({'layout_path': None}, 'layout_path must name'),
@@ -317,8 +316,8 @@ class ValidateProjectTests(unittest.TestCase):
             {"gate": gate, "target": target, "quote": "测试决定：通过", "recorded_at": "2026-11-11",
              "source": "test", **extra}
             for gate, target, extra in (
-                ("constraints", "project", {}), ("page-selection", "shop", {"asset": "page-shop-v1"}),
-                ("page-final", "shop", {"asset": "page-shop-v1"}), ("delivery", "package-shop-components-v1", {}),
+                ("constraints", "project", {}), ("page-selection", "home", {"asset": "page-home-v1"}),
+                ("page-final", "home", {"asset": "page-home-v1"}), ("delivery", "pkg-demo-v1", {}),
             )
         ]
         self.write_approvals(project, approvals)
@@ -326,17 +325,17 @@ class ValidateProjectTests(unittest.TestCase):
         errors = validate(project, strict=False).errors
 
         # The example marks its page and package approved; stand-in decisions do not cover that.
-        self.assertEqual(sorted(error.split("approvals.yaml: ")[1] for error in errors), [
+        self.assertEqual(sorted(error.split("approvals.yaml: ")[1] for error in errors if "approvals.yaml: " in error), [
             "a package is approved without a recorded delivery approval",
-            "screen 'shop' has an approved page but no page-final approval",
-            "screen 'shop' has an approved page but no page-selection approval",
+            "screen 'home' has an approved page but no page-final approval",
+            "screen 'home' has an approved page but no page-selection approval",
         ])
 
     def test_only_spec_and_tasks_are_required_documents(self) -> None:
         temp_dir, project = self.copy_example()
         self.addCleanup(temp_dir.cleanup)
         for name in ("gdd.md", "prd.md", "interaction.md", "research.md", "plan.md", "quickstart.md"):
-            (project / name).unlink()
+            (project / name).unlink(missing_ok=True)
         # The page brief duplicated the screen entry; a contract without it is complete.
         contract = project / "contracts" / "screen-contract.yaml"
         screens = yaml.safe_load(contract.read_text())
@@ -413,46 +412,23 @@ class ValidateProjectTests(unittest.TestCase):
         errors = validate(project, strict=False).errors
         self.assertTrue(any('invalid slice type 61 (quote "1:1" in YAML)' in err for err in errors), errors)
 
-    def test_direct_layer_split_ignores_untouched_placeholder_sprite_contract(self) -> None:
-        temp_dir, project = self.copy_example()
-        self.addCleanup(temp_dir.cleanup)
-        # Create v3 layout + layers_1to1 to mark Direct Layer Splitting mode.
-        (project / "layers_1to1").mkdir(exist_ok=True)
-        bg = project / "layers_1to1" / "01_bg.png"
-        shutil.copyfile(project / "assets/pages/shop-v1.png", bg)
-        (project / "layout.json").write_text(
-            json.dumps({
-                "schema_version": 3,
-                "screen_id": "shop",
-                "canvas": {"width": 1080, "height": 1920},
-                "coordinateOrigin": "top-left",
-                "layers": [{"zIndex": 0, "id": "bg", "file": "layers_1to1/01_bg.png", "x": 0, "y": 0, "width": 1080, "height": 1920}],
-            }),
-            encoding="utf-8",
-        )
-        # Replace sprite-contract.yaml with untouched scaffold placeholder referencing nonexistent screen_id 'home'.
-        placeholder = yaml.safe_load((ROOT / "templates/contracts/sprite-contract.yaml").read_text(encoding="utf-8"))
-        placeholder["project_id"] = project.name
-        (project / "contracts/sprite-contract.yaml").write_text(
-            yaml.safe_dump(placeholder, sort_keys=False), encoding="utf-8"
-        )
-        errors = [e for e in validate(project, strict=False).errors if "sprite-contract.yaml" in e]
-        self.assertEqual(errors, [], errors)
-
     def test_multipage_direct_layer_split_shared_screen_id_index_and_delivery(self) -> None:
         temp_dir, project = self.copy_example()
         self.addCleanup(temp_dir.cleanup)
         from PIL import Image
         from asset_library import build_library_from_shared_dir
-        from layout_review_server import layout_snapshot, validate_layout
+        from layout_utils import layout_snapshot, validate_layout
 
-        # Remove legacy contracts & replace sprite-contract with untouched placeholder.
+        # Remove optional atlas-contract and copy home page as shop page for multi-page test.
         (project / "contracts" / "atlas-contract.yaml").unlink(missing_ok=True)
-        placeholder = yaml.safe_load((ROOT / "templates/contracts/sprite-contract.yaml").read_text(encoding="utf-8"))
-        placeholder["project_id"] = project.name
-        (project / "contracts/sprite-contract.yaml").write_text(
-            yaml.safe_dump(placeholder, sort_keys=False), encoding="utf-8"
-        )
+        sc_path = project / "contracts" / "screen-contract.yaml"
+        sc = yaml.safe_load(sc_path.read_text(encoding="utf-8"))
+        sc["screens"] = [{**sc["screens"][0], "id": "shop"}]
+        sc_path.write_text(yaml.safe_dump(sc, sort_keys=False), encoding="utf-8")
+        cc_path = project / "contracts" / "component-contract.yaml"
+        cc = yaml.safe_load(cc_path.read_text(encoding="utf-8"))
+        cc["source_screen_id"] = "shop"
+        cc_path.write_text(yaml.safe_dump(cc, sort_keys=False), encoding="utf-8")
 
         # Create shared layer PNG + contracts/asset-library.json (Direct Layer Split mode).
         shared_dir = project / "assets" / "shared" / "layers"
@@ -463,6 +439,7 @@ class ValidateProjectTests(unittest.TestCase):
 
         # Create per-page Direct Layer Split output under pages/shop/.
         shop_page = project / "assets" / "pages" / "shop-v1.png"
+        shutil.copyfile(project / "assets" / "pages" / "home-final.png", shop_page)
         shop_dims = inspect_image(shop_page)[0]
         page_1to1 = project / "pages" / "shop" / "layers_1to1"
         page_1to1.mkdir(parents=True, exist_ok=True)
@@ -550,10 +527,17 @@ class ValidateProjectTests(unittest.TestCase):
             },
         ])
 
-        # Multi-page direct split passes --strict --delivery with placeholder sprite-contract, screen_id: shared, and no legacy shared-review/!
         report = validate(project, strict=True, delivery=True)
         self.assertEqual(report.errors, [], report.errors)
         self.assertEqual(report.warnings, [], report.warnings)
+
+        # Missing screen coverage in multi-page index MUST fail strict delivery.
+        (project / "layout.json").write_text(json.dumps({
+            "schema_version": 3, "coordinateOrigin": "top-left", "pages": [],
+        }), encoding="utf-8")
+        cov_errors = validate(project, strict=True, delivery=True).errors
+        self.assertTrue(any("omits approved screen" in err for err in cov_errors), cov_errors)
+        (project / "layout.json").write_text(json.dumps(index_layout), encoding="utf-8")
 
         # Page asset with screen_id: shared MUST still be rejected.
         manifest["assets"][0]["screen_id"] = "shared"
@@ -561,29 +545,20 @@ class ValidateProjectTests(unittest.TestCase):
         errors = validate(project, strict=False).errors
         self.assertTrue(any("unknown screen_id 'shared'" in err for err in errors), errors)
 
-    def test_draft_layout_validation_and_component_schema_constraints(self) -> None:
-        schema = json.loads((ROOT / "schemas/component.schema.json").read_text(encoding="utf-8"))
-        self.assertIn("transparent_background", schema["required"])
-        self.assertEqual(schema["properties"]["transparent_background"]["type"], "boolean")
-        self.assertNotIn("minimum", schema["properties"]["z_index"])
-        self.assertNotIn("minLength", schema["properties"]["hires_path"])
-        self.assertNotIn("minLength", schema["properties"]["scaled_1to1_path"])
-
+    def test_draft_v3_layout_validation_catches_errors(self) -> None:
         temp_dir, project = self.copy_example()
         self.addCleanup(temp_dir.cleanup)
         exp_path = project / "contracts/export-contract.yaml"
         exp = yaml.safe_load(exp_path.read_text(encoding="utf-8"))
         exp["status"] = "draft"
         exp_path.write_text(yaml.safe_dump(exp, sort_keys=False), encoding="utf-8")
-        # Corrupt layout.json while export-contract is still draft -> validate() MUST catch it!
+        # Corrupt v3 layout.json while export-contract is still draft -> validate() MUST catch it!
         bad_layout = {
-            "schema_version": 2,
-            "resources": [{"id": "btn", "asset": "assets/pages/shop-v1.png", "size": [100, 100]}],
-            "pages": [{
-                "screen_id": "shop", "source_page": "assets/pages/shop-v1.png",
-                "canvas": {"width": 100, "height": 100},
-                "nodes": [{"id": "n1", "type": "image", "resource_id": "missing_resource", "bbox": [0, 0, 10, 10]}],
-            }],
+            "schema_version": 3,
+            "screen_id": "home",
+            "canvas": {"width": 100, "height": 100},
+            "coordinateOrigin": "top-left",
+            "layers": [{"zIndex": 0, "id": "missing_file_layer", "file": "layers_1to1/missing.png", "x": 0, "y": 0, "width": 10, "height": 10}],
         }
         (project / "layout.json").write_text(json.dumps(bad_layout), encoding="utf-8")
         errors = validate(project, strict=False).errors

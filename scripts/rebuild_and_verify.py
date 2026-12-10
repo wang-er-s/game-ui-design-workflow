@@ -33,11 +33,18 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-try:
-    from layout_review_server import layout_snapshot
-except ImportError:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from layout_review_server import layout_snapshot
+from layout_utils import (
+    compute_nine_slice_target_margins,
+    is_num,
+    layout_snapshot,
+    normalize_shared_ref,
+    project_file,
+    resolve_nine_slice_src_margins,
+    resolve_shared_ref_file,
+    resolve_v3_path,
+)
+
+_normalize_shared_ref = normalize_shared_ref
 
 
 VERIFICATION_TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates" / "verification"
@@ -72,107 +79,71 @@ def _resolve_hires(
     project: Path | None,
     layout_dir: Path,
     shared_dir: Path | None = None,
+    screen_id: str | None = None,
 ) -> Path:
-    candidates: list[Path] = []
+    root = project.resolve() if project is not None else None
+    hires_dir_res = hires_dir.resolve()
+    layout_dir_res = layout_dir.resolve()
+
+    def _safe_add(lst: list[Path], cand: Path, *, allow_dirs: tuple[Path, ...] = ()) -> None:
+        resolved = cand.resolve()
+        if root is not None and not any(resolved.is_relative_to(b) for b in (root, hires_dir_res, *allow_dirs)):
+            return
+        lst.append(resolved)
+
+    extra_roots = (shared_dir.resolve(),) if shared_dir is not None else ()
     hires_ref = layer.get("hires_file")
-    if isinstance(hires_ref, str) and hires_ref:
-        if project is not None:
-            candidates.append(project / hires_ref)
-        candidates.append(layout_dir / hires_ref)
-        candidates.append(hires_dir / Path(hires_ref).name)
-        candidates.append(hires_dir / hires_ref)
+    if isinstance(hires_ref, str) and hires_ref.strip():
+        if root is not None:
+            try:
+                return resolve_v3_path(root, hires_ref, layout_dir_res, screen_id, must_exist=True)
+            except FileNotFoundError:
+                pass
+        cands: list[Path] = []
+        if root is None:
+            cands.append(layout_dir_res / hires_ref)
+        _safe_add(cands, hires_dir_res / hires_ref)
+        _safe_add(cands, hires_dir_res / Path(hires_ref).name)
         if shared_dir is not None:
-            candidates.append(shared_dir / Path(hires_ref).name)
-            candidates.append(shared_dir / hires_ref)
+            _safe_add(cands, shared_dir.resolve() / hires_ref, allow_dirs=extra_roots)
+            _safe_add(cands, shared_dir.resolve() / Path(hires_ref).name, allow_dirs=extra_roots)
+        for cand in cands:
+            if cand.is_file():
+                return cand
+        raise FileNotFoundError(f"layer {layer.get('id')!r}: missing hires_file {hires_ref!r}")
 
     shared_ref = layer.get("shared_ref")
     if isinstance(shared_ref, str) and shared_ref.strip():
-        ref = shared_ref.strip()
-        ref_names = [ref] if ref.lower().endswith(".png") else [f"{ref}.png", ref]
-        if "@" in ref:
-            comp, _, state = ref.partition("@")
-            if comp and state:
-                ref_names.extend([f"{comp}_{state}.png", f"{comp}.png"])
-        search_shared: list[Path] = []
-        if shared_dir is not None:
-            search_shared.append(shared_dir)
-        if project is not None:
-            default_shared = project / "assets" / "shared" / "layers"
-            if default_shared not in search_shared:
-                search_shared.append(default_shared)
-        for sdir in search_shared:
-            for rname in ref_names:
-                candidates.append(sdir / rname)
-                candidates.append(sdir / Path(rname).name)
-        if project is not None:
-            for rname in ref_names:
-                candidates.append(project / rname)
+        if root is not None:
+            sp = resolve_shared_ref_file(root, shared_ref, shared_dir=shared_dir)
+            if sp is not None:
+                return sp
+        elif shared_dir is not None:
+            stem = normalize_shared_ref(shared_ref)
+            for name in (f"{stem}.png", f"{stem.partition('@')[0]}.png"):
+                cand = (shared_dir.resolve() / name).resolve()
+                if cand.is_relative_to(shared_dir.resolve()) and cand.is_file():
+                    return cand
 
     file_ref = str(layer.get("file", ""))
+    candidates: list[Path] = []
     if file_ref:
-        candidates.append(hires_dir / Path(file_ref).name)
-        candidates.append(hires_dir / file_ref)
-        if project is not None:
-            candidates.append(project / file_ref)
-        candidates.append(layout_dir / file_ref)
+        _safe_add(candidates, hires_dir_res / Path(file_ref).name)
+        _safe_add(candidates, hires_dir_res / file_ref)
+        if root is not None:
+            try:
+                candidates.append(resolve_v3_path(root, file_ref, layout_dir_res, screen_id, must_exist=False))
+            except ValueError:
+                pass
+        else:
+            candidates.append((layout_dir_res / file_ref).resolve())
     for path in candidates:
         if path.is_file():
-            return path.resolve()
+            return path
     extra = f", shared_ref={shared_ref!r}, shared_dir={shared_dir}" if shared_ref else ""
     raise FileNotFoundError(
         f"layer {layer.get('id')!r}: hi-res source not found in {hires_dir} (checked file={file_ref!r}{extra})"
     )
-
-
-def _resolve_nine_slice_margins(
-    src_w: int,
-    src_h: int,
-    slice_cfg: dict[str, Any],
-) -> tuple[int, int, int, int]:
-    """Resolve source [left, right, top, bottom] pixel margins for 9-slice scaling."""
-    raw_margins = slice_cfg.get("margins")
-    raw_ratio = slice_cfg.get("margins_ratio")
-    if (
-        isinstance(raw_margins, (list, tuple))
-        and len(raw_margins) == 4
-        and any(float(v) > 0 for v in raw_margins)
-    ):
-        src_l, src_r, src_t, src_b = (max(0, int(round(float(v)))) for v in raw_margins)
-    elif isinstance(raw_ratio, (list, tuple)) and len(raw_ratio) == 4:
-        rl, rr, rt, rb = (max(0.0, float(v)) for v in raw_ratio)
-        src_l = int(round(src_w * rl))
-        src_r = int(round(src_w * rr))
-        src_t = int(round(src_h * rt))
-        src_b = int(round(src_h * rb))
-    else:
-        src_l = int(round(src_w * 0.25))
-        src_r = int(round(src_w * 0.25))
-        src_t = int(round(src_h * 0.25))
-        src_b = int(round(src_h * 0.25))
-
-    src_l, src_r = _clamp_margin_pair(src_l, src_r, src_w)
-    src_t, src_b = _clamp_margin_pair(src_t, src_b, src_h)
-    return src_l, src_r, src_t, src_b
-
-
-def _clamp_margin_pair(a: int, b: int, limit: int) -> tuple[int, int]:
-    """Clamp margin pair proportionally so a + b < limit (center strip >= 1px)."""
-    if a + b < limit:
-        return a, b
-    max_sum = max(0, limit - 1)
-    if max_sum == 0 or (a + b) == 0:
-        return 0, 0
-    ratio = max_sum / (a + b)
-    na = int(math.floor(a * ratio))
-    nb = int(math.floor(b * ratio))
-    while na + nb > max_sum:
-        if na >= nb and na > 0:
-            na -= 1
-        elif nb > 0:
-            nb -= 1
-        else:
-            break
-    return na, nb
 
 
 def _resize_nine_slice(
@@ -181,42 +152,18 @@ def _resize_nine_slice(
     target_h: int,
     slice_cfg: dict[str, Any],
 ) -> Image.Image:
-    """True 9-Slice scaling with hi-res safe uniform corner scaling.
-
-    Scales the 4 corners uniformly by s = min(target_w/src_w, target_h/src_h)
-    (or slice_cfg['border_scale'] if provided) to preserve circular corner radius
-    and uniform stroke thickness, stretching only the 4 edge strips and center patch.
-    """
+    """True 9-Slice scaling matching export_engine_manifest margins."""
     src_w, src_h = img.size
     if (src_w, src_h) == (target_w, target_h):
         return img.copy()
     if src_w < 3 or src_h < 3 or target_w < 3 or target_h < 3:
         return img.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
-    src_l, src_r, src_t, src_b = _resolve_nine_slice_margins(src_w, src_h, slice_cfg)
+    src_l, src_r, src_t, src_b = resolve_nine_slice_src_margins(src_w, src_h, slice_cfg)
     if src_l == 0 and src_r == 0 and src_t == 0 and src_b == 0:
         return img.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
-    border_scale = slice_cfg.get("border_scale")
-    if border_scale is not None and float(border_scale) > 0:
-        s = float(border_scale)
-    else:
-        # Preserve original corner pixels when upscaling; shrink uniformly only when downscaling.
-        s = min(1.0, target_w / src_w, target_h / src_h)
-
-    # Clamp uniform scale so destination center strip stays at least 1px on both axes.
-    if src_l + src_r > 0 and (src_l + src_r) * s >= target_w:
-        s = min(s, (target_w - 1) / (src_l + src_r))
-    if src_t + src_b > 0 and (src_t + src_b) * s >= target_h:
-        s = min(s, (target_h - 1) / (src_t + src_b))
-
-    dst_l = max(1, int(round(src_l * s))) if src_l > 0 else 0
-    dst_r = max(1, int(round(src_r * s))) if src_r > 0 else 0
-    dst_t = max(1, int(round(src_t * s))) if src_t > 0 else 0
-    dst_b = max(1, int(round(src_b * s))) if src_b > 0 else 0
-
-    dst_l, dst_r = _clamp_margin_pair(dst_l, dst_r, target_w)
-    dst_t, dst_b = _clamp_margin_pair(dst_t, dst_b, target_h)
+    dst_l, dst_r, dst_t, dst_b = compute_nine_slice_target_margins(src_w, src_h, target_w, target_h, slice_cfg)
 
     out = Image.new(img.mode, (target_w, target_h))
     src_x = (0, src_l, src_w - src_r, src_w)
@@ -342,6 +289,20 @@ def _parse_shadow_color(value: Any) -> tuple[int, int, int, int]:
     return (0, 0, 0, 56)
 
 
+def _composite_clipped(canvas: Image.Image, patch: Image.Image, x: int, y: int) -> None:
+    """Alpha-composite patch onto canvas clipping negative/out-of-bounds edges."""
+    rgba = patch if patch.mode == "RGBA" else patch.convert("RGBA")
+    cx0 = max(0, x)
+    cy0 = max(0, y)
+    cx1 = min(canvas.width, x + rgba.width)
+    cy1 = min(canvas.height, y + rgba.height)
+    if cx1 <= cx0 or cy1 <= cy0:
+        return
+    if (cx0, cy0, cx1, cy1) != (x, y, x + rgba.width, y + rgba.height):
+        rgba = rgba.crop((cx0 - x, cy0 - y, cx1 - x, cy1 - y))
+    canvas.alpha_composite(rgba, (cx0, cy0))
+
+
 def _composite_with_shadow(
     canvas: Image.Image,
     layer_img: Image.Image,
@@ -368,24 +329,9 @@ def _composite_with_shadow(
             padded_alpha = Image.fromarray(alpha_arr, mode="L")
         shadow_patch = Image.new("RGBA", padded_alpha.size, (sr, sg, sb, 0))
         shadow_patch.putalpha(padded_alpha)
+        _composite_clipped(canvas, shadow_patch, x + off_x - pad, y + off_y - pad)
 
-        sx = x + off_x - pad
-        sy = y + off_y - pad
-        cx0 = max(0, sx)
-        cy0 = max(0, sy)
-        cx1 = min(canvas.width, sx + shadow_patch.width)
-        cy1 = min(canvas.height, sy + shadow_patch.height)
-        if cx1 > cx0 and cy1 > cy0:
-            cropped_shadow = shadow_patch.crop((cx0 - sx, cy0 - sy, cx1 - sx, cy1 - sy))
-            canvas.alpha_composite(cropped_shadow, (cx0, cy0))
-
-    lx0 = max(0, x)
-    ly0 = max(0, y)
-    lx1 = min(canvas.width, x + rgba.width)
-    ly1 = min(canvas.height, y + rgba.height)
-    if lx1 > lx0 and ly1 > ly0:
-        cropped_fg = rgba.crop((lx0 - x, ly0 - y, lx1 - x, ly1 - y)) if (lx0 != x or ly0 != y or lx1 != x + rgba.width or ly1 != y + rgba.height) else rgba
-        canvas.alpha_composite(cropped_fg, (lx0, ly0))
+    _composite_clipped(canvas, rgba, x, y)
 
 
 def _draw_texts(canvas: Image.Image, texts: list[dict[str, Any]]) -> Image.Image:
@@ -394,23 +340,25 @@ def _draw_texts(canvas: Image.Image, texts: list[dict[str, Any]]) -> Image.Image
     for entry in texts:
         if not isinstance(entry, dict):
             continue
-        text = str(entry.get("text", ""))
+        text = str(entry.get("text") or "")
         if not text:
             continue
-        font_size = int(entry.get("fontSize", entry.get("font_size", 36)))
+        raw_fs = entry.get("fontSize") if is_num(entry.get("fontSize")) else entry.get("font_size")
+        font_size = int(round(float(raw_fs))) if is_num(raw_fs) else 36
         font = load_font(font_size)
-        fill = str(entry.get("color", entry.get("fill", "#FFFFFF")))
-        stroke_width = int(entry.get("strokeWidth", entry.get("stroke_width", 0)))
+        fill = str(entry.get("color") or entry.get("fill") or "#FFFFFF")
+        raw_sw = entry.get("strokeWidth") if is_num(entry.get("strokeWidth")) else entry.get("stroke_width")
+        stroke_width = max(0, int(round(float(raw_sw)))) if is_num(raw_sw) else 0
         stroke_fill = (
-            str(entry.get("strokeColor", entry.get("stroke_color", entry.get("stroke", "#000000"))))
+            str(entry.get("strokeColor") or entry.get("stroke_color") or entry.get("stroke") or "#000000")
             if stroke_width > 0
             else None
         )
 
-        if "centerX" in entry and "centerY" in entry:
-            cx, cy = float(entry["centerX"]), float(entry["centerY"])
+        cx_val, cy_val = entry.get("centerX"), entry.get("centerY")
+        if is_num(cx_val) and is_num(cy_val):
             draw.text(
-                (cx, cy),
+                (float(cx_val), float(cy_val)),
                 text,
                 font=font,
                 fill=fill,
@@ -419,10 +367,10 @@ def _draw_texts(canvas: Image.Image, texts: list[dict[str, Any]]) -> Image.Image
                 stroke_fill=stroke_fill,
             )
         else:
-            x = float(entry.get("x", 0))
-            y = float(entry.get("y", 0))
+            x_val = entry.get("x")
+            y_val = entry.get("y")
             draw.text(
-                (x, y),
+                (float(x_val) if is_num(x_val) else 0.0, float(y_val) if is_num(y_val) else 0.0),
                 text,
                 font=font,
                 fill=fill,
@@ -636,6 +584,25 @@ def _load_html_template(default_name: str, template_path: Path | None = None) ->
     return path.read_text(encoding="utf-8")
 
 
+def _single_pass_replace(tpl: str, replacements: dict[str, str]) -> str:
+    """Substitute template markers in one pass so injected values are never re-expanded."""
+    if not replacements:
+        return tpl
+    pattern = re.compile("|".join(re.escape(k) for k in sorted(replacements, key=len, reverse=True)))
+    return pattern.sub(lambda m: replacements[m.group(0)], tpl)
+
+
+def _shared_preview_tokens() -> dict[str, str]:
+    tokens: dict[str, str] = {}
+    css_file = VERIFICATION_TEMPLATES_DIR / "_shared_preview.css"
+    js_file = VERIFICATION_TEMPLATES_DIR / "_shared_preview.js"
+    if css_file.is_file():
+        tokens["/*__SHARED_PREVIEW_CSS__*/"] = css_file.read_text(encoding="utf-8")
+    if js_file.is_file():
+        tokens["/*__SHARED_PREVIEW_JS__*/"] = js_file.read_text(encoding="utf-8")
+    return tokens
+
+
 def _render_offline_html(
     layout_inline: dict[str, Any],
     orig_rel_url: str | None,
@@ -650,11 +617,14 @@ def _render_offline_html(
     orig_js = _safe_json_for_script(orig_rel_url)
     screen_id = layout_inline.get("screen_id")
     title = f"1:1 Rebuilt Layer Preview — {screen_id} (Offline)" if screen_id else "1:1 Rebuilt Layer Preview (Offline)"
-    return (
-        tpl
-        .replace("__TITLE__", html.escape(title, quote=True))
-        .replace("/*__LAYOUT_DATA_JSON__*/null", payload)
-        .replace("/*__ORIG_URL_JSON__*/null", orig_js)
+    return _single_pass_replace(
+        tpl,
+        {
+            **_shared_preview_tokens(),
+            "__TITLE__": html.escape(title, quote=True),
+            "/*__LAYOUT_DATA_JSON__*/null": payload,
+            "/*__ORIG_URL_JSON__*/null": orig_js,
+        },
     )
 
 
@@ -673,10 +643,13 @@ def _render_overview_html(
     n_pages = summary.get("total_pages", 0)
     n_shared = summary.get("shared_assets", 0)
     title = f"{proj} — {n_pages} Pages Live Preview & {n_shared} Shared Assets (Offline)"
-    return (
-        tpl
-        .replace("__TITLE__", html.escape(title, quote=True))
-        .replace("/*__OVERVIEW_DATA_JSON__*/null", payload)
+    return _single_pass_replace(
+        tpl,
+        {
+            **_shared_preview_tokens(),
+            "__TITLE__": html.escape(title, quote=True),
+            "/*__OVERVIEW_DATA_JSON__*/null": payload,
+        },
     )
 
 
@@ -701,10 +674,11 @@ def build_overview(
     if isinstance(raw_pages, list) and raw_pages:
         page_entries = raw_pages
     elif isinstance(index_data.get("layers"), list):
+        rel_index = index_layout_path.relative_to(project_root).as_posix() if index_layout_path.is_relative_to(project_root) else index_layout_path.name
         page_entries = [
             {
                 "page_id": str(index_data.get("screen_id") or index_layout_path.parent.name),
-                "layout_path": str(index_layout_path),
+                "layout_path": rel_index,
                 "source": index_data.get("source"),
             }
         ]
@@ -729,12 +703,8 @@ def build_overview(
         if not isinstance(entry, dict):
             continue
         layout_rel = entry.get("layout_path")
-        if not isinstance(layout_rel, str) or not layout_rel:
-            raise ValueError(f"page entry missing 'layout_path': {entry!r}")
-
-        lp_candidates = [Path(layout_rel), project_root / layout_rel, index_layout_path.parent / layout_rel]
-        page_layout_path = next((p.resolve() for p in lp_candidates if p.is_file()), None)
-        if page_layout_path is None:
+        page_layout_path = project_file(project_root, layout_rel)
+        if not page_layout_path.is_file():
             raise FileNotFoundError(f"page layout.json not found for entry {entry!r}")
 
         page_data = json.loads(page_layout_path.read_text(encoding="utf-8"))
@@ -747,15 +717,13 @@ def build_overview(
         page_id = str(entry.get("page_id") or entry.get("screen_id") or page_data.get("screen_id") or page_layout_path.parent.name)
         page_order.append(page_id)
 
-        # Resolve original source image
         orig_ref = page_data.get("source") or entry.get("source")
         resolved_orig: Path | None = None
-        if isinstance(orig_ref, str) and orig_ref:
-            for base in (project_root, page_layout_path.parent, index_layout_path.parent):
-                cand = base / orig_ref
-                if cand.is_file():
-                    resolved_orig = cand.resolve()
-                    break
+        if isinstance(orig_ref, str) and orig_ref.strip():
+            try:
+                resolved_orig = resolve_v3_path(project_root, orig_ref, page_layout_path.parent, page_id, must_exist=True)
+            except (FileNotFoundError, ValueError):
+                resolved_orig = None
 
         ver_dir = page_layout_path.parent / "verification"
         report_path = ver_dir / "verification_report.json"
@@ -794,12 +762,13 @@ def build_overview(
         for _, layer in sorted_layers:
             layer_id = str(layer["id"])
             file_ref = str(layer.get("file") or f"layers_1to1/{layer_id}.png")
-            png_candidates = [
-                page_layout_path.parent / "layers_1to1" / Path(file_ref).name,
-                page_layout_path.parent / file_ref,
-                project_root / file_ref,
-            ]
-            resolved_png = next((p.resolve() for p in png_candidates if p.is_file()), None)
+            resolved_png: Path | None = None
+            try:
+                resolved_png = resolve_v3_path(project_root, file_ref, page_layout_path.parent, page_id, must_exist=True)
+            except (FileNotFoundError, ValueError):
+                fallback_cand = (page_layout_path.parent / "layers_1to1" / Path(file_ref).name).resolve()
+                if fallback_cand.is_relative_to(project_root) and fallback_cand.is_file():
+                    resolved_png = fallback_cand
             if resolved_png is not None:
                 preview_src = _rel(resolved_png)
             else:
@@ -874,8 +843,32 @@ def build_overview(
             resolved_lib = auto_lib.resolve()
 
     shared_assets_payload: list[dict[str, Any]] = []
-    seen_shared_ids: set[str] = set()
+    consumed_usage_keys: set[str] = set()
     order_rank = {pid: idx for idx, pid in enumerate(page_order)}
+
+    def _collect_usage(norm_id: str) -> dict[str, Any]:
+        if "@" in norm_id:
+            if norm_id in shared_usage:
+                consumed_usage_keys.add(norm_id)
+                return shared_usage[norm_id]
+            return {}
+        merged_pages: set[str] = set()
+        merged_counts: dict[str, int] = {}
+        merged_instances = 0
+        fallback = ""
+        prefix = f"{norm_id}@"
+        for k, u in shared_usage.items():
+            if k == norm_id or k.startswith(prefix):
+                consumed_usage_keys.add(k)
+                merged_pages.update(u.get("pages") or set())
+                merged_instances += int(u.get("instances") or 0)
+                for p, cnt in (u.get("per_page_counts") or {}).items():
+                    merged_counts[p] = merged_counts.get(p, 0) + int(cnt)
+                if not fallback:
+                    fallback = str(u.get("fallback_src") or "")
+        if merged_instances == 0 and not merged_pages:
+            return {}
+        return {"pages": merged_pages, "instances": merged_instances, "per_page_counts": merged_counts, "fallback_src": fallback}
 
     if resolved_lib is not None:
         lib_data = json.loads(resolved_lib.read_text(encoding="utf-8"))
@@ -889,23 +882,19 @@ def build_overview(
                     continue
                 norm_id = _normalize_shared_ref(comp_id, item.get("state"))
                 base_id = norm_id.partition("@")[0]
-                seen_shared_ids.add(norm_id)
 
                 raw_path = str(item.get("path") or "")
                 cand_paths: list[Path] = []
                 if raw_path:
-                    cand_paths.append(resolved_lib.parent / raw_path)
-                    cand_paths.append(project_root / raw_path)
-                cand_paths.append(project_root / "assets" / "shared" / "layers" / f"{base_id}.png")
-                resolved_img = next((p.resolve() for p in cand_paths if p.is_file()), None)
+                    cand_paths.append((resolved_lib.parent / raw_path).resolve())
+                    cand_paths.append((project_root / raw_path).resolve())
+                cand_paths.append((project_root / "assets" / "shared" / "layers" / f"{base_id}.png").resolve())
+                resolved_img = next((p for p in cand_paths if p.is_relative_to(project_root) and p.is_file()), None)
 
-                usage = shared_usage.get(norm_id) or (shared_usage.get(base_id) if "@" not in norm_id else {}) or {}
+                usage = _collect_usage(norm_id)
                 if resolved_img is not None:
                     preview_src = _rel(resolved_img)
-                    try:
-                        display_path = os.path.relpath(resolved_img, project_root).replace(os.sep, "/")
-                    except ValueError:
-                        display_path = raw_path or preview_src
+                    display_path = resolved_img.relative_to(project_root).as_posix()
                 else:
                     preview_src = str(usage.get("fallback_src") or raw_path)
                     display_path = raw_path or preview_src
@@ -934,16 +923,15 @@ def build_overview(
                     }
                 )
 
-    # Add any shared_ref found in pages that wasn't already listed in asset-library.json
-    shared_dir = project_root / "assets" / "shared" / "layers"
+    # Add any shared_ref found in pages that wasn't matched to an entry in asset-library.json
     for norm_id, usage in sorted(shared_usage.items()):
-        if norm_id in seen_shared_ids:
+        if norm_id in consumed_usage_keys:
             continue
-        cand = shared_dir / f"{norm_id}.png"
+        cand = resolve_shared_ref_file(project_root, norm_id)
         dims = None
-        if cand.is_file():
+        if cand is not None and cand.is_file():
             preview_src = _rel(cand)
-            display_path = os.path.relpath(cand.resolve(), project_root).replace(os.sep, "/")
+            display_path = cand.resolve().relative_to(project_root).as_posix()
             try:
                 with Image.open(cand) as im:
                     dims = [im.width, im.height]
@@ -995,7 +983,7 @@ def build_overview(
     try:
         l_hash, i_hash = layout_snapshot(project_root, index_data, layout_dir=index_layout_path.parent)
         snapshot_info = {"layout_sha256": l_hash, "images_sha256": i_hash}
-    except ValueError as err:
+    except (ValueError, OSError) as err:
         snapshot_info = {"snapshot_warning": str(err)}
     try:
         layout_rel_str = index_layout_path.relative_to(project_root).as_posix()
@@ -1078,14 +1066,11 @@ def rebuild_and_verify(
         resolved_orig = orig_path.resolve()
         if not resolved_orig.is_file():
             raise FileNotFoundError(f"original image not found: {orig_path}")
-    elif isinstance(data.get("source"), str) and data["source"]:
-        orig_bases: list[Path | None] = [project_root, layout_path.parent]
-        if layout_path.parent.parent.name == "pages":
-            orig_bases.append(layout_path.parent.parent.parent)
-        for base in orig_bases:
-            if base is not None and (base / data["source"]).is_file():
-                resolved_orig = (base / data["source"]).resolve()
-                break
+    elif isinstance(data.get("source"), str) and data["source"].strip():
+        try:
+            resolved_orig = resolve_v3_path(project_root, data["source"], layout_path.parent, data.get("screen_id"), must_exist=True)
+        except (FileNotFoundError, ValueError):
+            resolved_orig = None
 
     out_1to1.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1097,10 +1082,11 @@ def rebuild_and_verify(
     rebuilt_no_text = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
     tight_warnings: list[str] = []
     exported_files: dict[str, str] = {}
-    exported_specs: dict[Path, tuple[str, tuple[int, int], Path]] = {}
+    exported_specs: dict[Path, tuple[str, tuple[int, int], Path, str]] = {}
     inline_layers: list[dict[str, Any]] = []
     layer_diagnostics: list[dict[str, Any]] = []
 
+    screen_id = data.get("screen_id") if isinstance(data.get("screen_id"), str) else None
     prepared_layers: list[tuple[int, int, int, int, Image.Image, dict[str, Any] | None]] = []
     for idx, (_, layer) in enumerate(sorted_layers):
         layer_id = str(layer["id"])
@@ -1110,7 +1096,7 @@ def rebuild_and_verify(
         h = int(round(float(layer["height"])))
         if w <= 0 or h <= 0:
             raise ValueError(f"layer {layer_id!r}: width and height must be positive")
-        src = _resolve_hires(layer, hires_dir, project_root, layout_path.parent, resolved_shared_dir)
+        src = _resolve_hires(layer, hires_dir, project_root, layout_path.parent, resolved_shared_dir, screen_id=screen_id)
         is_full = x == 0 and y == 0 and w == canvas_w and h == canvas_h
         slice_cfg = layer.get("slice") if isinstance(layer.get("slice"), dict) else None
         scaled, warning, nine_slice_applied, src_size = _check_and_prepare_layer(
@@ -1124,30 +1110,40 @@ def rebuild_and_verify(
         if warning:
             tight_warnings.append(warning)
 
-        out_name = Path(str(layer.get("file") or f"{layer_id}.png")).name
-        dest_1to1 = out_1to1 / out_name
+        raw_file = str(layer.get("file") or f"{layer_id}.png").replace("\\", "/").lstrip("/")
+        if "/layers_1to1/" in f"/{raw_file}":
+            rel_out = raw_file.split("layers_1to1/", 1)[1]
+        elif raw_file.startswith("layers_1to1/"):
+            rel_out = raw_file[len("layers_1to1/"):]
+        else:
+            rel_out = Path(raw_file).name
+        dest_1to1 = (out_1to1 / rel_out).resolve()
+        if not dest_1to1.is_relative_to(out_1to1.resolve()):
+            raise ValueError(f"layer {layer_id!r} output escapes out_1to1: {layer.get('file')!r}")
+        slice_sig = json.dumps(slice_cfg or {}, sort_keys=True)
         if dest_1to1 in exported_specs:
-            prev_id, prev_size, prev_src = exported_specs[dest_1to1]
+            prev_id, prev_size, prev_src, prev_slice = exported_specs[dest_1to1]
             if prev_size != (w, h):
                 raise ValueError(
-                    f"layers_1to1 filename collision on {out_name!r}: layer {layer_id!r} "
+                    f"layers_1to1 filename collision on {rel_out!r}: layer {layer_id!r} "
                     f"({w}x{h}) conflicts with layer {prev_id!r} ({prev_size[0]}x{prev_size[1]}); "
                     "use unique 'file' names per instance"
                 )
-            if prev_src != src:
+            if prev_src != src or prev_slice != slice_sig:
                 raise ValueError(
-                    f"layers_1to1 filename collision on {out_name!r}: layer {layer_id!r} "
+                    f"layers_1to1 filename collision on {rel_out!r}: layer {layer_id!r} "
                     f"(source {src.name!r}) conflicts with layer {prev_id!r} (source {prev_src.name!r}); "
                     "use unique 'file' names per instance"
                 )
         else:
-            exported_specs[dest_1to1] = (layer_id, (w, h), src)
+            exported_specs[dest_1to1] = (layer_id, (w, h), src, slice_sig)
+            dest_1to1.parent.mkdir(parents=True, exist_ok=True)
             scaled.save(dest_1to1, format="PNG")
         exported_files[layer_id] = str(dest_1to1)
 
         diag: dict[str, Any] = {
             "id": layer_id,
-            "file": str(layer.get("file") or out_name),
+            "file": str(layer.get("file") or rel_out),
             "source_size": [src_size[0], src_size[1]],
             "target_size": [w, h],
             "mode": scaled.mode,
@@ -1161,7 +1157,7 @@ def rebuild_and_verify(
         if shadow_cfg is not None:
             _composite_with_shadow(rebuilt_no_text, scaled, x, y, shadow_cfg)
         else:
-            rebuilt_no_text.alpha_composite(scaled.convert("RGBA"), (x, y))
+            _composite_clipped(rebuilt_no_text, scaled, x, y)
         prepared_layers.append((int(layer.get("zIndex", 0)), idx, x, y, scaled, shadow_cfg))
         rel_src = os.path.relpath(dest_1to1, out_dir).replace(os.sep, "/")
         inline_layers.append(
@@ -1194,7 +1190,7 @@ def rebuild_and_verify(
                 if shadow_cfg is not None:
                     _composite_with_shadow(rebuilt_with_text, scaled, x, y, shadow_cfg)
                 else:
-                    rebuilt_with_text.alpha_composite(scaled.convert("RGBA"), (x, y))
+                    _composite_clipped(rebuilt_with_text, scaled, x, y)
             else:
                 rebuilt_with_text = _draw_texts(rebuilt_with_text, [payload])
     else:
@@ -1253,7 +1249,7 @@ def rebuild_and_verify(
         try:
             l_hash, i_hash = layout_snapshot(project_root, data, layout_dir=layout_path.parent)
             snapshot_info = {"layout_sha256": l_hash, "images_sha256": i_hash}
-        except ValueError as err:
+        except (ValueError, OSError) as err:
             snapshot_info = {"snapshot_warning": str(err)}
     else:
         content = {k: v for k, v in data.items() if k != "confirmation"}

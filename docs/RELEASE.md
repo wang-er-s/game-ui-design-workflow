@@ -45,7 +45,7 @@
 ```bash
 python3 -m unittest discover -s tests -v
 python3 scripts/validate_skills.py
-python3 scripts/validate_project.py examples/factory-v2-shop --strict
+python3 scripts/validate_project.py examples/v3-direct-split-demo --strict --delivery
 ```
 
 确认：

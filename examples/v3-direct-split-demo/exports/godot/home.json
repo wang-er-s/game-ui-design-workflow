@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "engine": "godot",
+  "resources": {
+    "bg": {
+      "texture": "layers_1to1/01_bg.png",
+      "region": [
+        0,
+        0,
+        240,
+        320
+      ],
+      "patch_margins": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "btn_cta": {
+      "texture": "layers_1to1/02_btn_cta.png",
+      "region": [
+        0,
+        0,
+        120,
+        48
+      ],
+      "patch_margins": [
+        15,
+        15,
+        12,
+        12
+      ]
+    },
+    "badge": {
+      "texture": "layers_1to1/03_badge.png",
+      "region": [
+        0,
+        0,
+        32,
+        32
+      ],
+      "patch_margins": [
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "placements": [
+    {
+      "id": "bg",
+      "zIndex": 0,
+      "texture": "layers_1to1/01_bg.png",
+      "topLeft": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 320
+      },
+      "anchoredX": 0.0,
+      "anchoredY": 0.0,
+      "sizeDelta": [
+        240,
+        320
+      ]
+    },
+    {
+      "id": "btn_cta",
+      "zIndex": 5,
+      "texture": "layers_1to1/02_btn_cta.png",
+      "topLeft": {
+        "x": 60,
+        "y": 220,
+        "width": 120,
+        "height": 48
+      },
+      "anchoredX": 0.0,
+      "anchoredY": -84.0,
+      "sizeDelta": [
+        120,
+        48
+      ]
+    },
+    {
+      "id": "badge",
+      "zIndex": 10,
+      "texture": "layers_1to1/03_badge.png",
+      "topLeft": {
+        "x": 104,
+        "y": 40,
+        "width": 32,
+        "height": 32
+      },
+      "anchoredX": 0.0,
+      "anchoredY": 104.0,
+      "sizeDelta": [
+        32,
+        32
+      ]
+    }
+  ],
+  "layout": {
+    "schema_version": 3,
+    "screen_id": "home",
+    "source": "assets/pages/home-final.png",
+    "canvas": {
+      "width": 240,
+      "height": 320
+    },
+    "coordinateOrigin": "top-left",
+    "layers": [
+      {
+        "zIndex": 0,
+        "id": "bg",
+        "file": "layers_1to1/01_bg.png",
+        "hires_file": "layers/01_bg.png",
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 320,
+        "slice": {
+          "type": "full"
+        }
+      },
+      {
+        "zIndex": 5,
+        "id": "btn_cta",
+        "file": "layers_1to1/02_btn_cta.png",
+        "shared_ref": "shared_btn",
+        "x": 60,
+        "y": 220,
+        "width": 120,
+        "height": 48,
+        "slice": {
+          "type": "9-slice",
+          "margins": [
+            20,
+            20,
+            16,
+            16
+          ]
+        }
+      },
+      {
+        "zIndex": 10,
+        "id": "badge",
+        "file": "layers_1to1/03_badge.png",
+        "hires_file": "layers/03_badge.png",
+        "x": 104,
+        "y": 40,
+        "width": 32,
+        "height": 32,
+        "slice": {
+          "type": "1:1"
+        }
+      }
+    ],
+    "texts": [
+      {
+        "text": "开始",
+        "centerX": 120,
+        "centerY": 244,
+        "fontSize": 22,
+        "color": "#FFFFFF",
+        "zIndex": 20
+      }
+    ]
+  }
+}

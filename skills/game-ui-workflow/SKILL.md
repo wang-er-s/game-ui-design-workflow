@@ -18,11 +18,10 @@ description: Orchestrates game UI work from either user-approved page images or 
 - 页面清单、玩家旅程、扩展页面（按需）→ `game-ui-extension`
 - 画风与线框驱动的单页概念生成 → `game-ui-page-generator`
 - **页面直接拆图层、透明素材提取与 1:1 还原拼接（默认主路径）** → `game-ui-component-breakdown`
-- 可选/旧版：合并雪碧图切片、手工网页选区或 ZIP 打包 → `game-ui-sprite-sheet-splitter`
 - 按需：9-slice、引擎 JSON（Unity/Cocos/Godot）或 Atlas → `game-ui-asset-pipeline`
 - 完整项目或多阶段交付 → 按本工作流依次编排
 
-用户明确要求单阶段时，不强迫执行完整流程，但要读取已有契约。策划、PRD、页面延展、雪碧图手工选区和 Atlas 均按需使用，不是默认前置或产物。
+用户明确要求单阶段时，不强迫执行完整流程，但要读取已有契约。策划、PRD、页面延展和 Atlas 均按需使用，不是默认前置或产物。
 
 ## 两种入口
 
@@ -67,7 +66,7 @@ description: Orchestrates game UI work from either user-approved page images or 
 | `shared-assets` | 公共素材中途审核（多页可选） | 批次 ID（如 `shared-v1`） | 审核清单与结果路径、`quote` |
 | `delivery` | 交付验收（含布局） | 交付包 ID | `asset`、`asset_sha256`、`layout_path`、`layout_sha256`、`images_sha256`、`quote` |
 
-- `delivery` 的 `layout_sha256` 与 `images_sha256` 直接读取 `verification/verification_report.json`（若使用了可选交互布局服务，则读取 `/api/layout` 快照）。布局或图片变更后旧记录自动失效。
+- `delivery` 的 `layout_sha256` 与 `images_sha256` 直接读取 `verification/verification_report.json`。布局或图片变更后旧记录自动失效。
 - 试跑/自动化测试中父会话代答的决定必须标 `source: test`（省略即 `user`），仅用于推进验证，不能让页面或交付包标 `approved: true`。
 
 ## 记录位置（单一事实来源）
@@ -114,7 +113,7 @@ python3 scripts/workflow.py status specs/<project-id>
 ```
 
 - `init_project.py` 自动创建 `spec.md`、`tasks.md`、`contracts/`、`prompts/`、`assets/`、`layers/`、`layers_1to1/`、`verification/`。
-- `workflow.py status` 只读判定每个页面的下一待办（支持直接拆图层路径，不再强制要求旧版 `sprite-regions.json`）。
+- `workflow.py status` 只读判定每个页面的下一待办。
 - 已有项目先读 `spec.md`、`tasks.md` 和相关契约，续跑不覆盖已有成果。
 
 ## 阶段执行要点
@@ -136,16 +135,13 @@ python3 scripts/workflow.py status specs/<project-id>
 3. **自动抠图与 `pad=0` 紧贴裁切**：运行 `scripts/matte_extract.py`（边界泛洪 + 可选 `--no-holes` 内部孔洞保护 + 1–3px 反混合去溢色 + `--pad 0`），宽幅并排图标用 `--split-side-by-side` 自动拆分，输出高清图至 `layers/`。
 4. **1px 精确测量**：运行 `scripts/measure_layers.py`（`diff-bg` / `diff-container` / `match-bg` / `check-symmetry`），将位置与宽高误差控制在 ±1px。
 5. **真 9-Slice 双目录导出与 `layout.json`**：核对 `zIndex` 重叠顺序、编写 `layout.json`（`schema_version: 3`，含 `layers[]`、可选 `shadow` 柔和投影、`texts[]` 与跨页 `shared_ref`，为可拉伸底板声明 `slice: {"type": "9-slice", "margins" / "margins_ratio": [l, r, t, b]}` 触发真 9-Slice 保角缩放），保留 `layers/`（高清）与 `layers_1to1/`（1:1 实寸）。
-6. **三重可视化验收与多页总览 HTML**：运行 `scripts/rebuild_and_verify.py` 生成 `layers_1to1/`、`verification/comparison_side_by_side.png`、`verification/zoom_verify_*.png`、由独立可编辑模板 `templates/verification/rebuilt_preview.html`（支持 `--template` 覆盖）渲染的离线 `verification/rebuilt_preview.html`（内联 `layoutData` 零 CORS，支持**并排 / 叠加 / 卷帘**实时散图拼装与原图对比、双画布同步标框与 Unity/Cocos 坐标检查）与 `verification_report.json`；**多页项目**必须通过 `scripts/asset_library.py build --from-shared-dir <shared_dir> [--shared-manifest <manifest>] --output contracts/asset-library.json` 建共享库、汇总项目根目录多页 v3 `layout.json`，再运行 `scripts/rebuild_and_verify.py --build-overview <layout.json> --out-html verification/all_pages_overview.html --project <project> --shared-library contracts/asset-library.json` 从 `templates/verification/all_pages_overview.html` 渲染多页总览验收台；实际看图检查并在 `tasks.md` 分别记录程序与视觉结论。
-
-> 如用户提供的是已合并雪碧图或明确要求手工网页框选，转用 `game-ui-sprite-sheet-splitter`（旧版/可选模式）。
+6. **三重可视化验收与多页总览 HTML**：运行 `scripts/rebuild_and_verify.py`（多页项目先运行 `scripts/asset_library.py --from-shared-dir`，汇总多页 v3 `layout.json` 后运行 `--build-overview`）输出 `layers_1to1/`、对比图与离线可点击 HTML（`rebuilt_preview.html` / `all_pages_overview.html`）；实际看图检查并在 `tasks.md` 分别记录程序与视觉结论。
 
 ### 阶段 7：交付、按需引擎导出与严格校验
 
 1. 打包候选项并向用户展示三重验收产物及**可点击的离线 HTML 预览链接**（单页 `verification/rebuilt_preview.html`；多页 `verification/all_pages_overview.html` 及各页 `rebuilt_preview.html`）做**一次交付验收**；收到用户明确批准后，将原话与 `verification_report.json` 中的 `layout_sha256`、`images_sha256` 及包摘要写入 `contracts/approvals.yaml` 的 `delivery`。
-2. 用户需要交互式调整 Hierarchy/九宫格切线时，可选启动 `scripts/layout_review_server.py`。
-3. 用户需要 Unity / Cocos / Godot 引擎 JSON（或可选 Atlas）时，复用同一 `delivery` 记录调用 `game-ui-asset-pipeline`。
-4. 交付前必须通过严格校验，修复所有错误与警告：
+2. 用户需要 Unity / Cocos / Godot 引擎 JSON（或可选 Atlas）时，复用同一 `delivery` 记录调用 `game-ui-asset-pipeline`。
+3. 交付前必须通过严格校验，修复所有错误与警告：
 
 ```bash
 python3 scripts/validate_project.py specs/<project-id> --strict --delivery
@@ -156,7 +152,7 @@ python3 scripts/validate_project.py specs/<project-id> --strict --delivery
 1. **内置高保真生图工具优先，严禁静默降级**：页面生成与直接拆图层默认直接调用 **Agent 自身内置的高保真图生图/拆图层工具**（如内置 `image-generator` / Nano Banana），实际传入参考原图文件，按 `layer-bg.txt` / `layer-element.txt` 规范仅用**通用实体词 + 参考图位置 + 移除项**编写提示词（严禁自编视觉/材质/描边/光影/颜色/形状形容词），并将完整提示词持久化至 `prompts/`。**严禁**在子代理缺少 `image-generator` 权限时静默回退到偏重绘的外部模型（如把原图重画成贴纸风格的外部模型）：无权限的子代理必须将生图步骤**委派给具备内置 `image-generator` 权限的子代理/会话**（如带有 `image-generator` 的 `self` 子代理）。`regenerate_asset.py` / `chatgpt-image-gen` 仅作可选 CLI 封装。
 2. **高保真色键兜底优于外部重绘**：若内置高保真生图工具支持原生 Alpha 则直接输出原生透明 PNG；若仅输出不透明图（`.jpg` 或无 Alpha `.png`），**不要换用外部透明重绘模型**，而是直接在提示词中切换为非冲突纯色色键模式（`#FF00FF` + 4 条铁律；用 `regenerate_asset.py` 时传 `--chroma-key "#FF00FF"`），再经 `matte_extract.py` 泛洪/反混合/去溢色/`--pad 0` 抠图并如实记录 `matte_mode: chroma-key`——原图像素保真度远高于外部重绘。禁止把未去底或低质量抠图冒充原生透明。
 3. **批量与失败处理**：生图按每批 3–5 张小批次执行，降低并发触发地区/限流错误风险。暂时性失败（超时、繁忙、空返回）等待 5 秒后同参数最多重试 2 次；鉴权/参数错误立即停止，仍失败标 `pending-generation` 并保留提示词，不伪造结果。
-4. **Subagent 委派**：主会话负责编排与停顿节点，实际拆图层、抠图、测量、拼接与校验默认委派给 subagent 执行；委派前读取 [SUBAGENT_EXECUTION.zh-CN.md](../../docs/SUBAGENT_EXECUTION.zh-CN.md)，使用最简委派模板，阶段开始/结束更新并读回 `tasks.md`。
+4. **Subagent 委派**：主会话负责编排与停顿节点，实际拆图层、抠图、测量、拼接与校验默认委派给 subagent 执行；委派前读取 [subagent-execution.md](references/subagent-execution.md)，使用最简委派模板，阶段开始/结束更新并读回 `tasks.md`。
 
 ## 完成定义
 

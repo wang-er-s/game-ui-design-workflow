@@ -1,0 +1,55 @@
+schema_version: 1
+project_id: v3-direct-split-demo
+assets:
+- id: page-home-v1
+  kind: page
+  screen_id: home
+  status: approved
+  approved: true
+  source_type: user-supplied
+  provenance: Demo source page
+  path: assets/pages/home-final.png
+  dimensions:
+  - 240
+  - 320
+  transparent_background: false
+  sha256: 399c0ae05ce7d288aacb464557014db898d173841972032670a5bbe1240bf510
+- id: shared-btn-hires
+  kind: layer-hires
+  screen_id: shared
+  component_id: shared_btn
+  status: approved
+  approved: true
+  source_type: derived
+  source_asset: page-home-v1
+  source_sha256: 399c0ae05ce7d288aacb464557014db898d173841972032670a5bbe1240bf510
+  path: assets/shared/layers/shared_btn.png
+  dimensions:
+  - 160
+  - 64
+  transparent_background: true
+  sha256: bbe9aee228823dc18d61cf9cc963e2149af364188439d6db3b7b3cc1f9ff94c6
+- id: btn-1to1
+  kind: layer-1to1
+  screen_id: home
+  component_id: shared_btn
+  status: approved
+  approved: true
+  source_type: derived
+  source_asset: page-home-v1
+  source_sha256: 399c0ae05ce7d288aacb464557014db898d173841972032670a5bbe1240bf510
+  path: layers_1to1/02_btn_cta.png
+  dimensions:
+  - 120
+  - 48
+  transparent_background: true
+  sha256: 477af9c389dc0c9f89852f41ccc27909eac50cb8327220626a9b9a806b1ea183
+- id: pkg-demo-v1
+  kind: package
+  screen_id: home
+  status: approved
+  approved: true
+  source_type: programmatic
+  generation_method: rebuild_and_verify.py
+  path: packages/v3-demo-pkg-v1.zip
+  sha256: cc7bc7181bd53afb934acff420ae75d13e8f3331f1e44467f7e47c0084ccd7d7

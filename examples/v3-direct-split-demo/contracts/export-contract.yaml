@@ -1,0 +1,20 @@
+schema_version: 1
+project_id: v3-direct-split-demo
+status: approved
+source_atlas_id: null
+layout_path: layout.json
+targets:
+- engine: unity
+  format: json-manifest
+  manifest_path: exports/unity/home.json
+  native_project_files: false
+- engine: cocos
+  format: json-manifest
+  manifest_path: exports/cocos/home.json
+  native_project_files: false
+- engine: godot
+  format: json-manifest
+  manifest_path: exports/godot/home.json
+  native_project_files: false
+review:
+  complete: true
