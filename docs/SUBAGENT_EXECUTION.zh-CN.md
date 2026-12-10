@@ -30,8 +30,8 @@
 
 ## 批量生图稳定性与中断恢复
 
-1. **内置高保真生图工具优先，严禁静默降级重绘模型 + 小批次调用**：子代理拆图层默认直接调用 **Agent 自身内置的高保真图生图/拆图层工具**（如内置 `image-generator` / Nano Banana），直接传入参考原图并按 `layer-bg.txt` / `layer-element.txt` 规范仅用**通用实体词 + 参考图位置 + 移除项**编写提示词（**严禁自编视觉/材质/描边/光影/颜色/形状形容词**）。**严禁**在子代理缺少内置 `image-generator` 权限时静默降级回退到偏重绘的外部模型（如外部透明贴纸/重绘模型）；若当前子代理无 `image-generator` 权限，必须将生图步骤**委派给具备内置 `image-generator` 权限的子代理/会话**（例如带有 `image-generator` 的 `self` 子代理），绝不以画风漂移换取执行。按每批 **3–5 张**小批次顺序或受控并发调用生图，避免一次拉起过多生图并发导致地区限制（如 `FAILED_PRECONDITION (400): User location is not supported`）或速率限制。
-2. **高保真色键兜底优于外部透明重绘**：若内置高保真 `image-generator` 支持原生透明则直接输出原生透明 PNG；若仅返回无 Alpha 的不透明图（`.jpg`/`.png`），**不要降级换用外部透明贴纸模型**，而是立即按 `layer-element.txt` 规范在提示词中启用非冲突纯色色键（如 `#FF00FF` + 4 条铁律；使用可选 CLI 时传 `--chroma-key "#FF00FF"`），再由 `scripts/matte_extract.py` 自动泛洪/反混合/去溢色/`--pad 0` 裁切——其原图像素保真度远高于外部重绘，同时如实记录 `matte_mode: chroma-key`，不把色键图冒充原生透明。
+1. **内置高保真生图工具优先 + 自动分片并发**：子代理拆图层默认直接调用 **Agent 自身内置的高保真图生图/拆图层工具**（如内置 `image-generator` / Nano Banana），按 [direct-layer-splitting.md](../skills/game-ui-component-breakdown/references/direct-layer-splitting.md) 自动执行画幅比例映射、色键避冲突与 `Tier 1 -> Tier 2` 失败升级，提示词严禁自编美术修饰词。多页/大批量（待拆元素 `>12` 件）时，主代理自动按写入互斥拆为 **2–3 个并行 `self` 子代理**（如“背景+通用底板 / 公共图标与控件 / 页面专属元素”），每组内部按 **3–4 张/波** 受控并发；无 `image-generator` 权限时必须委派给具备该权限的 `self` 子代理，严禁静默降级到外部重绘模型。
+2. **高保真色键兜底 + 拼前棋盘格 QA 门禁**：内置高保真 `image-generator` 仅返回不透明 `.jpg`/`.png` 时，启用 `#FF00FF` / `#00FF00` / `#00FFFF` 非冲突色键，经 `scripts/matte_extract.py`（默认 `--pad 0`，浅色控件必要时提档 `--tolerance 80–100 --unmix-radius 3 --despill-strength 1.0`）抠图，并如实记录 `matte_mode: chroma-key`。在运行 `rebuild_and_verify.py` 拼装前，必须将全部 PNG 合成深色棋盘格总览图目视检查与脚本审计通过后再进入拼装。
 3. **中断后优先恢复原会话**：记录子代理会话 ID、执行模型、输出目录与最后完成阶段。超时或中断后先查磁盘产物、`tasks.md` 与在途请求；工具支持时优先恢复原会话从首个未完成项续跑，不重复生成已完成图层，不静默换模型重跑。
 
 ## `tasks.md` 更新与读回

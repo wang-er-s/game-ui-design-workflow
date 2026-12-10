@@ -46,11 +46,11 @@ description: Directly splits approved game UI pages into clean opaque background
 
 **优先直接调用 Agent 自身内置的高保真图生图/拆图层工具**（如内置 `image-generator` / Nano Banana），禁止缺权限时静默回退到偏重绘的外部模型（委派给具备 `image-generator` 的子代理/会话）。`regenerate_asset.py` 仅作可选 CLI 封装。
 
-- **Tier 1 — 原图像素直抠（0 AI 调用）**：落在均匀/平滑底板内且无文字遮挡的独立图标（如开关内白图标、进度条终点旗），直接用 `scripts/matte_extract.py --crop-roi x,y,w,h --key-color auto --pad 0`（内部需保留实色块时加 `--no-holes`）直取原图像素。
-- **Tier 2 — 无损局部裁切 + 原位擦除/换底（`layer-element`，严禁居中重绘）**：需去字或脱离复杂背景时，先用 `matte_extract.py --crop-roi x,y,w,h --crop-pad 32 --crop-only` 裁出局部原图，再按 [layer-element.txt](references/regeneration-prompts/layer-element.txt) 仅传 **(a) 通用实体词 + 位置**（`场景背景`、`弹窗底板`、`按钮底板`、`资源条胶囊`、`卡片底框`、`横幅底框`、`进度条底槽`、`进度条填充`、`开关底板`、`独立图标`、`角色主体`、`艺术字标题`、`徽章标签`、`装饰元素`）与 **(b) 移除项**（严禁自编视觉形容词）：
+- **Tier 1 — 原图像素直抠（0 AI 调用，失败自动升 Tier 2）**：落在均匀/平滑底板内且无文字遮挡的独立图标，先用 `scripts/matte_extract.py --crop-roi x,y,w,h --key-color auto --pad 0 [--no-holes]` 直取原像素；棋盘格复检若遇渐变边距吃色或撞边（如进度条终点旗）自动调参或升级 Tier 2。
+- **Tier 2 — 无损局部裁切 + 单件高清原位提取（`layer-element`，超采样零重绘）**：先用 `matte_extract.py --crop-roi x,y,w,h --crop-pad 32 --crop-only` 裁出局部原图，按裁切宽高比自动选 `1:1` / `16:9` / `4:3` / `3:4` 单独送内置 `image-generator` 按 [layer-element.txt](references/regeneration-prompts/layer-element.txt) 仅传 **(a) 通用实体词 + 位置**（`场景背景`、`弹窗底板`、`按钮底板`、`资源条胶囊`、`卡片底框`、`横幅底框`、`进度条底槽`、`进度条填充`、`开关底板`、`独立图标`、`角色主体`、`艺术字标题`、`徽章标签`、`装饰元素`）与 **(b) 移除项**（严禁自编视觉形容词）：
   - 锁死原位置、大小、圆角与边缘像素不动（原图无深色外框时严禁自动加描边）；
   - 仅原位擦除叠压文字/子图标并按相邻像素补平；
-  - 输出原生透明 PNG，或仅将外围背景与投影替换为平坦均匀的非冲突纯色（如 `#FF00FF` / `#00FF00` / `#00FFFF`，无渐变、无阴影、无溢色）。
+  - 输出原生透明 PNG，或替换为平坦纯色色键（**默认 `#FF00FF`；含紫/粉/大白块/黑白高对比切 `#00FF00`；两者皆含用 `#00FFFF`**，无渐变/无阴影/无溢色）；`<=350px` 控件严禁从整页批处理图直切。
 - **纯净背景（`layer-bg`）**：按 [layer-bg.txt](references/regeneration-prompts/layer-bg.txt) 提供 `KEEP` 与 `REMOVE COMPLETELY` 清单（`KEEP` 优先，支持弹窗保留底层 HUD）。
 - **批量稳定性**：每批 3–5 张小批次执行；暂时性错误等 5 秒最多重试 2 次，仍失败标 `pending-generation`。
 
@@ -59,14 +59,14 @@ description: Directly splits approved game UI pages into clean opaque background
 调用 `scripts/matte_extract.py` 处理原图局部（Tier 1）或 AI 输出图层（Tier 2）：
 
 - **边界连通域泛洪（Flood-Fill）**保护主体内部相近色；默认内部纯色种子泛洪清理封闭孔洞（需保留彩色内孔时传 `--no-holes`）；
-- **1–3px 边缘 Alpha 反混合（Unmix）+ 去溢色（Despill）**消除色键晕边；
-- **铁律 `--pad 0` 紧贴裁切**（按 `alpha > 16` 外接矩形），支持 `--crop-roi` / `--crop-pad` / `--crop-only` 与 `--split-side-by-side`。
+- **1–3px 边缘向内采样反混合 + 去溢色**彻底消除紫边与浅色偏色；浅色/奶油色控件若默认 `tol=60` 留 1px 浅边，提档 `--tolerance 80–100 --unmix-radius 3 --despill-strength 1.0`；
+- **铁律 `--pad 0` 紧贴裁切 + `--min-component-area` 杂点过滤 + 拼前棋盘格 QA 门禁**（详规见 [direct-layer-splitting.md](references/direct-layer-splitting.md#step-3自动抠图边缘反混合去溢色与-pad0-紧贴裁切)）。
 
 ### Step 4：1 像素级原图测量
 
 调用 `scripts/measure_layers.py` 按位置分类实测（误差控制在 ±1px，禁用单靠颜色阈值或纯 MAE 模板匹配）：
 
-- **浮在场景背景上的 UI 与角色**：`diff-bg`（`|原图 - 纯净背景|` 差分轮廓 + 水平/垂直中心线 1px 跳变扫描，保留完整深色描边、剔除柔和投影）。
+- **浮在场景背景上的 UI 与角色**：`diff-bg`（`|原图 - 纯净背景|` 差分轮廓 + 水平/垂直中心线 1px 跳变扫描，保留完整深色描边、剔除柔和投影；若因原图暗化/底图提亮使 `--diff-thresh 20` 撑满 ROI，升至 `40–45` 或局部渐变扫边，固定图标按 `layers/` 实图宽高比锁定 `"1:1"`）。
 - **均匀底色容器内子控件/小图标**：`diff-container`（`|局部像素 - 容器均匀底色|` 差分 + 中心线 1px 扫描）。
 - **前景场景大物件**（如前景小岛）：`match-bg`（在 `01_bg_scene_full.png` 纯净背景上做掩码匹配，避开角色与 UI 遮挡）。
 - **阵列元素**（多张卡片、一排按钮/开关/小金币）：`check-symmetry` 校验等宽等高、等步进与左右对称。
