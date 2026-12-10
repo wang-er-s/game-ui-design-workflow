@@ -226,13 +226,15 @@ def _min_valid_alpha_batch(pix: np.ndarray, k: np.ndarray) -> np.ndarray:
 
 
 def _propagate_clean_foreground(
-    rgb_f: np.ndarray, clean_mask: np.ndarray, fg_mask: np.ndarray, iterations: int
-) -> np.ndarray:
-    """Propagate clean interior RGB outward across contaminated edge rings."""
+    rgb_f: np.ndarray, clean_mask: np.ndarray, fg_mask: np.ndarray, max_iterations: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Propagate clean interior RGB outward across connected foreground until convergence."""
     h, w, _ = rgb_f.shape
     ref_rgb = rgb_f.copy()
     known = clean_mask.copy()
-    for _ in range(max(1, iterations)):
+    if not known.any():
+        return ref_rgb, known
+    for _ in range(max(1, max_iterations)):
         missing = fg_mask & ~known
         if not missing.any():
             break
@@ -251,7 +253,7 @@ def _propagate_clean_foreground(
             break
         ref_rgb[fill] = sum_rgb[fill] / cnt[fill, None]
         known |= fill
-    return ref_rgb
+    return ref_rgb, known
 
 
 def _color_unmix_and_despill(
@@ -278,11 +280,12 @@ def _color_unmix_and_despill(
     k = np.array(key_color, dtype=np.float32)
     fg_mask = ~bg_mask
     a_lb_all = _min_valid_alpha_batch(out_rgb.reshape(-1, 3), k).reshape(h, w)
-    # Exclude ring 0 from clean seed so blended border pixels use true interior RGB.
-    clean_mask = fg_mask & (~rings[0]) & (a_lb_all >= 0.85)
-    if not clean_mask.any():
-        clean_mask = fg_mask
-    ref_rgb = _propagate_clean_foreground(out_rgb, clean_mask, fg_mask, max(radius, 1) + 2)
+    # Seed interior >=2px from background regardless of hue, plus high-purity ring 1 outlines.
+    ring1 = rings[1] if len(rings) > 1 else np.zeros_like(fg_mask)
+    clean_mask = (fg_mask & (~rings[0]) & (~ring1)) | (ring1 & (a_lb_all >= 0.85))
+    ref_rgb, has_ref_mask = _propagate_clean_foreground(
+        out_rgb, clean_mask, fg_mask, max(64, max(radius, 1) + 4)
+    )
 
     strength = float(np.clip(despill_strength, 0.0, 1.0))
 
@@ -294,6 +297,7 @@ def _color_unmix_and_despill(
             continue
         pix = out_rgb[ys, xs]
         fref = ref_rgb[ys, xs]
+        has_ref = has_ref_mask[ys, xs]
         a_lb = a_lb_all[ys, xs]
         v = fref - k[None, :]
         norm2 = np.sum(v * v, axis=1)
@@ -304,7 +308,7 @@ def _color_unmix_and_despill(
         )
         proj_rgb = k[None, :] + alpha_proj[:, None] * v
         orth_dist = np.sqrt(np.mean((pix - proj_rgb) ** 2, axis=1))
-        collinear = (norm2 >= 625.0) & (orth_dist <= 45.0)
+        collinear = has_ref & (norm2 >= 625.0) & (orth_dist <= 45.0)
 
         a_est = np.maximum(alpha_proj, a_lb)
         if ring_idx == 0:
@@ -323,7 +327,7 @@ def _color_unmix_and_despill(
                 out_rgb[c_ys, c_xs] = cpix * (1.0 - blend[:, None]) + cfref * blend[:, None]
                 alpha[c_ys, c_xs] = out_alpha
 
-            # Conservative fallback only when F_ref is close to K or off-axis.
+            # Conservative fallback when no clean interior ref reaches thin strokes or off-axis pixels.
             fb_hit = (~collinear) & (a_lb < 0.85)
             if fb_hit.any():
                 f_ys, f_xs = ys[fb_hit], xs[fb_hit]
@@ -353,8 +357,8 @@ def _color_unmix_and_despill(
                 )
                 alpha[f_ys, f_xs] = ba
 
-    # Projection-based spill removal along (K - F_ref) across rings 0..radius.
-    if strength > 0.0:
+    # Projection-based spill removal along (K - F_ref) across rings 0..radius (skipped if radius == 0).
+    if strength > 0.0 and radius > 0:
         weights = [1.0, 0.75, 0.45, 0.25]
         for ring_idx, ring in enumerate(rings[: radius + 1]):
             ys, xs = np.nonzero(ring)
@@ -363,6 +367,7 @@ def _color_unmix_and_despill(
             w_ring = strength * weights[min(ring_idx, len(weights) - 1)]
             pix = out_rgb[ys, xs]
             fref = ref_rgb[ys, xs]
+            has_ref = has_ref_mask[ys, xs]
             kv = k[None, :] - fref
             norm2 = np.sum(kv * kv, axis=1)
             proj_rgb = fref + np.clip(
@@ -374,10 +379,34 @@ def _color_unmix_and_despill(
                 0.0,
                 1.0,
             )
-            hit = (norm2 >= 625.0) & (orth_dist <= 45.0) & (spill > 0.02)
+            hit = has_ref & (norm2 >= 625.0) & (orth_dist <= 45.0) & (spill > 0.02)
             if hit.any():
                 pix[hit] = np.clip(pix[hit] - (w_ring * spill[hit])[:, None] * kv[hit], 0.0, 255.0)
-                out_rgb[ys, xs] = pix
+            # Gentle fallback despill for <=2px disconnected thin strokes with no clean interior seed.
+            fb_mask = ~has_ref
+            if fb_mask.any():
+                r_ch, g_ch, b_ch = pix[fb_mask, 0], pix[fb_mask, 1], pix[fb_mask, 2]
+                if key_family == "magenta":
+                    ex = np.maximum(0.0, np.minimum(r_ch, b_ch) - g_ch)
+                    sub = ex > 0.0
+                    if sub.any():
+                        idx_fb = np.nonzero(fb_mask)[0][sub]
+                        sh = ex[sub] * (w_ring * 0.65)
+                        pix[idx_fb, 0] = np.clip(pix[idx_fb, 0] - sh, 0.0, 255.0)
+                        pix[idx_fb, 2] = np.clip(pix[idx_fb, 2] - sh, 0.0, 255.0)
+                elif key_family == "green":
+                    ex = np.maximum(0.0, g_ch - np.maximum(r_ch, b_ch))
+                    sub = ex > 0.0
+                    if sub.any():
+                        idx_fb = np.nonzero(fb_mask)[0][sub]
+                        pix[idx_fb, 1] = np.clip(pix[idx_fb, 1] - ex[sub] * (w_ring * 0.65), 0.0, 255.0)
+                elif key_family == "blue":
+                    ex = np.maximum(0.0, b_ch - np.maximum(r_ch, g_ch))
+                    sub = ex > 0.0
+                    if sub.any():
+                        idx_fb = np.nonzero(fb_mask)[0][sub]
+                        pix[idx_fb, 2] = np.clip(pix[idx_fb, 2] - ex[sub] * (w_ring * 0.65), 0.0, 255.0)
+            out_rgb[ys, xs] = pix
 
     # Zero RGB on fully transparent pixels for clean PNG compression.
     alpha_u8 = np.clip(np.round(alpha * 255.0), 0, 255).astype(np.uint8)
@@ -578,14 +607,18 @@ def extract_matte_array(
     rgba = np.array(image.convert("RGBA"), dtype=np.uint8)
     mode = key_color.strip().lower()
     if mode == "native-alpha" or (mode == "auto" and has_native_alpha(rgba, alpha_threshold)):
-        return rgba, {
+        cleaned, specks_removed = _remove_tiny_specks(
+            rgba, alpha_threshold, min_component_area
+        )
+        return cleaned, {
             "mode": "native-alpha",
             "key_color": None,
             "holes_removed": 0,
-            "specks_removed": 0,
+            "specks_removed": specks_removed,
         }
 
     rgb = rgba[:, :, :3]
+    input_alpha = rgba[:, :, 3]
     if mode == "auto":
         key_rgb = sample_border_color(rgb)
     else:
@@ -595,9 +628,16 @@ def extract_matte_array(
     if no_holes:
         strict_hole = np.zeros_like(candidate, dtype=bool)
     bg_mask, holes_removed = _connected_bg_flood_fill(candidate, strict_hole)
+    # Preserve pre-existing transparent pixels when chroma-keying RGBA inputs.
+    if (input_alpha < 255).any():
+        bg_mask = bg_mask | (input_alpha <= alpha_threshold)
     extracted = _color_unmix_and_despill(
         rgb, bg_mask, key_rgb, family, unmix_radius, despill_strength
     )
+    if (input_alpha < 255).any():
+        combined_alpha = np.round(extracted[:, :, 3].astype(np.float32) * (input_alpha.astype(np.float32) / 255.0))
+        extracted[:, :, 3] = np.clip(combined_alpha, 0, 255).astype(np.uint8)
+        extracted[extracted[:, :, 3] == 0, :3] = 0
     extracted, specks_removed = _remove_tiny_specks(
         extracted, alpha_threshold, min_component_area
     )
@@ -668,6 +708,8 @@ def process_file(
             meta["roi_bbox"] = roi_bbox
             meta["crop_pad"] = crop_pad
 
+    roi_ox = roi_bbox[0] if roi_bbox is not None else 0
+    roi_oy = roi_bbox[1] if roi_bbox is not None else 0
     results: list[dict[str, Any]] = []
     if split_count is not None:
         slices = split_side_by_side_slices(rgba, split_count, alpha_threshold)
@@ -688,7 +730,7 @@ def process_file(
                     "input": str(input_path),
                     "output": str(dest),
                     "input_size": input_size,
-                    "crop_bbox": [local_bbox[0] + x_offset, local_bbox[1], local_bbox[2], local_bbox[3]],
+                    "crop_bbox": [local_bbox[0] + x_offset + roi_ox, local_bbox[1] + roi_oy, local_bbox[2], local_bbox[3]],
                     "output_size": [int(cropped.shape[1]), int(cropped.shape[0])],
                     "pad": pad,
                     "sha256": hashlib.sha256(dest.read_bytes()).hexdigest(),
@@ -704,7 +746,7 @@ def process_file(
                 "input": str(input_path),
                 "output": str(output_path),
                 "input_size": input_size,
-                "crop_bbox": crop_bbox,
+                "crop_bbox": [crop_bbox[0] + roi_ox, crop_bbox[1] + roi_oy, crop_bbox[2], crop_bbox[3]],
                 "output_size": [int(cropped.shape[1]), int(cropped.shape[0])],
                 "pad": pad,
                 "sha256": hashlib.sha256(output_path.read_bytes()).hexdigest(),

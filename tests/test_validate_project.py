@@ -561,6 +561,33 @@ class ValidateProjectTests(unittest.TestCase):
         errors = validate(project, strict=False).errors
         self.assertTrue(any("unknown screen_id 'shared'" in err for err in errors), errors)
 
+    def test_draft_layout_validation_and_component_schema_constraints(self) -> None:
+        schema = json.loads((ROOT / "schemas/component.schema.json").read_text(encoding="utf-8"))
+        self.assertIn("transparent_background", schema["required"])
+        self.assertEqual(schema["properties"]["transparent_background"]["type"], "boolean")
+        self.assertNotIn("minimum", schema["properties"]["z_index"])
+        self.assertNotIn("minLength", schema["properties"]["hires_path"])
+        self.assertNotIn("minLength", schema["properties"]["scaled_1to1_path"])
+
+        temp_dir, project = self.copy_example()
+        self.addCleanup(temp_dir.cleanup)
+        exp_path = project / "contracts/export-contract.yaml"
+        exp = yaml.safe_load(exp_path.read_text(encoding="utf-8"))
+        exp["status"] = "draft"
+        exp_path.write_text(yaml.safe_dump(exp, sort_keys=False), encoding="utf-8")
+        # Corrupt layout.json while export-contract is still draft -> validate() MUST catch it!
+        bad_layout = {
+            "schema_version": 2,
+            "resources": [{"id": "btn", "asset": "assets/pages/shop-v1.png", "size": [100, 100]}],
+            "pages": [{
+                "screen_id": "shop", "source_page": "assets/pages/shop-v1.png",
+                "canvas": {"width": 100, "height": 100},
+                "nodes": [{"id": "n1", "type": "image", "resource_id": "missing_resource", "bbox": [0, 0, 10, 10]}],
+            }],
+        }
+        (project / "layout.json").write_text(json.dumps(bad_layout), encoding="utf-8")
+        errors = validate(project, strict=False).errors
+        self.assertTrue(any("layout.json:" in err for err in errors), errors)
 
 
 if __name__ == "__main__":

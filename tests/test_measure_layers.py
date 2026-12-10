@@ -208,6 +208,56 @@ class MeasureLayersTests(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("mismatched aspect ratio", bad.stderr)
 
+    def test_high_contrast_solid_thresh_cap_match_bg_orig_resize_and_y_symmetry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            # 1. High-contrast black shape on white bg: p85*0.55 > 125, capped at 96 keeps diff=105 outline.
+            bg = np.full((200, 200, 3), 250, dtype=np.uint8)
+            orig = bg.copy()
+            # 105-diff dark outline around (60..140, 60..140) + solid core inside + faint 55-diff shadow below.
+            orig[60:140, 60:140] = (145, 145, 145)
+            orig[63:137, 63:137] = (10, 10, 10)
+            orig[140:155, 65:135] = (195, 195, 195)
+            orig_p = work / "hc_orig.png"
+            bg_p = work / "hc_bg.png"
+            Image.fromarray(orig, mode="RGB").save(orig_p)
+            Image.fromarray(bg, mode="RGB").save(bg_p)
+            res = json.loads(self.run_cli("diff-bg", "--orig", str(orig_p), "--bg", str(bg_p), "--roi", "40,40,120,130").stdout)
+            self.assertEqual(res["height"], 80, res)
+            self.assertEqual(res["width"], 80, res)
+
+            # 2. match-bg with --orig and smaller aspect-matched --pure-bg.
+            crop_p = work / "crop.png"
+            bg_small_p = work / "hc_bg_small.png"
+            grad = orig.copy()
+            yy, xx = np.mgrid[0:80, 0:80]
+            patch_rgb = np.stack([(xx * 3) % 256, (yy * 3) % 256, np.full_like(xx, 120)], axis=-1).astype(np.uint8)
+            grad[60:140, 60:140] = patch_rgb
+            Image.fromarray(grad, mode="RGB").save(orig_p)
+            Image.fromarray(patch_rgb, mode="RGB").convert("RGBA").save(crop_p)
+            Image.fromarray(grad, mode="RGB").resize((100, 100), Image.Resampling.LANCZOS).save(bg_small_p)
+            mres = self.run_cli("match-bg", "--orig", str(orig_p), "--pure-bg", str(bg_small_p), "--layer", str(crop_p), "--roi", "40,40,120,120")
+            self.assertEqual(mres.returncode, 0, mres.stderr)
+            mjson = json.loads(mres.stdout)
+            self.assertEqual(mjson["bg_resized_from"], [100, 100])
+            self.assertLessEqual(abs(mjson["x"] - 60), 1)
+            self.assertLessEqual(abs(mjson["y"] - 60), 1)
+
+            # 3. check-symmetry --axis y checks top/bottom symmetry & vertical spacing.
+            layout_p = work / "layout_y.json"
+            layout_p.write_text(json.dumps({
+                "schema_version": 3,
+                "canvas": {"width": 400, "height": 1000},
+                "coordinateOrigin": "top-left",
+                "layers": [
+                    {"zIndex": 1, "id": "bar_top", "file": "t.png", "x": 40, "y": 100, "width": 320, "height": 60},
+                    {"zIndex": 2, "id": "bar_bot", "file": "b.png", "x": 40, "y": 840, "width": 320, "height": 60},
+                ],
+            }), encoding="utf-8")
+            y_ok = self.run_cli("check-symmetry", "--layout", str(layout_p), "--groups", "bar_top,bar_bot", "--axis", "y")
+            self.assertEqual(y_ok.returncode, 0, y_ok.stderr)
+            self.assertEqual(json.loads(y_ok.stdout)["axis"], "y")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -201,7 +201,8 @@ def _resize_nine_slice(
     if border_scale is not None and float(border_scale) > 0:
         s = float(border_scale)
     else:
-        s = min(target_w / src_w, target_h / src_h)
+        # Preserve original corner pixels when upscaling; shrink uniformly only when downscaling.
+        s = min(1.0, target_w / src_w, target_h / src_h)
 
     # Clamp uniform scale so destination center strip stays at least 1px on both axes.
     if src_l + src_r > 0 and (src_l + src_r) * s >= target_w:
@@ -596,7 +597,7 @@ def _unity_cocos_coords(
             {
                 "id": layer["id"],
                 "zIndex": int(layer.get("zIndex", 0)),
-                "file": layer["file"],
+                "file": str(layer.get("file") or f"layers_1to1/{layer['id']}.png"),
                 "anchoredX": round(cx - half_w, 2),
                 "anchoredY": round(half_h - cy, 2),
                 "sizeDelta": [round(w, 2), round(h, 2)],
@@ -614,13 +615,18 @@ def _safe_json_for_script(obj: Any) -> str:
     )
 
 
-def _normalize_shared_ref(ref: str) -> str:
+def _normalize_shared_ref(ref: str, state: Any = None) -> str:
     cleaned = ref.strip()
     if cleaned.lower().endswith(".png"):
         cleaned = cleaned[:-4]
     if "@" in cleaned:
-        cleaned = cleaned.partition("@")[0]
-    return Path(cleaned).name
+        comp, _, ref_state = cleaned.partition("@")
+        comp_name = Path(comp).name
+        return f"{comp_name}@{ref_state}" if ref_state else comp_name
+    base = Path(cleaned).name
+    if isinstance(state, str) and state.strip():
+        return f"{base}@{state.strip()}"
+    return base
 
 
 def _load_html_template(default_name: str, template_path: Path | None = None) -> str:
@@ -789,15 +795,15 @@ def build_overview(
             layer_id = str(layer["id"])
             file_ref = str(layer.get("file") or f"layers_1to1/{layer_id}.png")
             png_candidates = [
-                project_root / file_ref,
-                page_layout_path.parent / file_ref,
                 page_layout_path.parent / "layers_1to1" / Path(file_ref).name,
+                page_layout_path.parent / file_ref,
+                project_root / file_ref,
             ]
             resolved_png = next((p.resolve() for p in png_candidates if p.is_file()), None)
             if resolved_png is not None:
                 preview_src = _rel(resolved_png)
             else:
-                preview_src = _rel(project_root / file_ref)
+                preview_src = _rel(page_layout_path.parent / file_ref)
 
             x = int(round(float(layer["x"])))
             y = int(round(float(layer["y"])))
@@ -881,7 +887,8 @@ def build_overview(
                 comp_id = str(item.get("component_id") or item.get("name") or "").strip()
                 if not comp_id:
                     continue
-                norm_id = _normalize_shared_ref(comp_id)
+                norm_id = _normalize_shared_ref(comp_id, item.get("state"))
+                base_id = norm_id.partition("@")[0]
                 seen_shared_ids.add(norm_id)
 
                 raw_path = str(item.get("path") or "")
@@ -889,10 +896,10 @@ def build_overview(
                 if raw_path:
                     cand_paths.append(resolved_lib.parent / raw_path)
                     cand_paths.append(project_root / raw_path)
-                cand_paths.append(project_root / "assets" / "shared" / "layers" / f"{norm_id}.png")
+                cand_paths.append(project_root / "assets" / "shared" / "layers" / f"{base_id}.png")
                 resolved_img = next((p.resolve() for p in cand_paths if p.is_file()), None)
 
-                usage = shared_usage.get(norm_id) or {}
+                usage = shared_usage.get(norm_id) or (shared_usage.get(base_id) if "@" not in norm_id else {}) or {}
                 if resolved_img is not None:
                     preview_src = _rel(resolved_img)
                     try:
@@ -984,11 +991,37 @@ def build_overview(
         _render_overview_html(overview_payload, template_path=template_path),
         encoding="utf-8",
     )
-    return {
+    snapshot_info: dict[str, Any] = {}
+    try:
+        l_hash, i_hash = layout_snapshot(project_root, index_data, layout_dir=index_layout_path.parent)
+        snapshot_info = {"layout_sha256": l_hash, "images_sha256": i_hash}
+    except ValueError as err:
+        snapshot_info = {"snapshot_warning": str(err)}
+    try:
+        layout_rel_str = index_layout_path.relative_to(project_root).as_posix()
+    except ValueError:
+        layout_rel_str = str(index_layout_path)
+    overview_report_path = out_parent / "verification_report.json"
+    overview_report_payload = {
         "schema_version": 1,
+        "mode": "direct-layer-split-overview",
+        "layout_path": layout_rel_str,
         "out_html": str(out_html_path),
         "summary": summary,
         "page_ids": [p["page_id"] for p in pages_payload],
+        **snapshot_info,
+    }
+    overview_report_path.write_text(
+        json.dumps(overview_report_payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return {
+        "schema_version": 1,
+        "out_html": str(out_html_path),
+        "verification_report": str(overview_report_path),
+        "summary": summary,
+        "page_ids": [p["page_id"] for p in pages_payload],
+        **snapshot_info,
     }
 
 
@@ -1068,7 +1101,8 @@ def rebuild_and_verify(
     inline_layers: list[dict[str, Any]] = []
     layer_diagnostics: list[dict[str, Any]] = []
 
-    for _, layer in sorted_layers:
+    prepared_layers: list[tuple[int, int, int, int, Image.Image, dict[str, Any] | None]] = []
+    for idx, (_, layer) in enumerate(sorted_layers):
         layer_id = str(layer["id"])
         x = int(round(float(layer["x"])))
         y = int(round(float(layer["y"])))
@@ -1128,6 +1162,7 @@ def rebuild_and_verify(
             _composite_with_shadow(rebuilt_no_text, scaled, x, y, shadow_cfg)
         else:
             rebuilt_no_text.alpha_composite(scaled.convert("RGBA"), (x, y))
+        prepared_layers.append((int(layer.get("zIndex", 0)), idx, x, y, scaled, shadow_cfg))
         rel_src = os.path.relpath(dest_1to1, out_dir).replace(os.sep, "/")
         inline_layers.append(
             {
@@ -1142,7 +1177,28 @@ def rebuild_and_verify(
             }
         )
 
-    rebuilt_with_text = _draw_texts(rebuilt_no_text, texts)
+    has_text_z = any(isinstance(t, dict) and isinstance(t.get("zIndex"), int) for t in texts)
+    if has_text_z:
+        timeline: list[tuple[int, int, int, str, Any]] = []
+        for lz, idx, x, y, scaled, shadow_cfg in prepared_layers:
+            timeline.append((lz, 0, idx, "layer", (x, y, scaled, shadow_cfg)))
+        for tidx, entry in enumerate(texts):
+            if isinstance(entry, dict):
+                tz = int(entry["zIndex"]) if isinstance(entry.get("zIndex"), int) else 9000
+                timeline.append((tz, 1, tidx, "text", entry))
+        timeline.sort(key=lambda item: (item[0], item[1], item[2]))
+        rebuilt_with_text = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+        for _, _, _, kind, payload in timeline:
+            if kind == "layer":
+                x, y, scaled, shadow_cfg = payload
+                if shadow_cfg is not None:
+                    _composite_with_shadow(rebuilt_with_text, scaled, x, y, shadow_cfg)
+                else:
+                    rebuilt_with_text.alpha_composite(scaled.convert("RGBA"), (x, y))
+            else:
+                rebuilt_with_text = _draw_texts(rebuilt_with_text, [payload])
+    else:
+        rebuilt_with_text = _draw_texts(rebuilt_no_text, texts)
 
     no_text_path = out_dir / "rebuilt_no_text.png"
     with_text_path = out_dir / "rebuilt_with_text.png"
@@ -1204,10 +1260,10 @@ def rebuild_and_verify(
         l_hash = hashlib.sha256(
             json.dumps(content, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()
         ).hexdigest()
-        img_digests = {
-            str(layer["file"]): hashlib.sha256((out_1to1 / Path(str(layer["file"])).name).read_bytes()).hexdigest()
-            for layer in layers
-        }
+        img_digests = {}
+        for layer in layers:
+            ref = str(layer.get("file") or f"{layer['id']}.png")
+            img_digests[ref] = hashlib.sha256((out_1to1 / Path(ref).name).read_bytes()).hexdigest()
         if resolved_orig is not None and isinstance(data.get("source"), str):
             img_digests[data["source"]] = hashlib.sha256(resolved_orig.read_bytes()).hexdigest()
         i_hash = hashlib.sha256(

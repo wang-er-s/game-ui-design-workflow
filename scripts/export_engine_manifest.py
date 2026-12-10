@@ -10,7 +10,7 @@ from typing import Any
 
 import yaml
 from PIL import Image
-from layout_review_server import confirmed_layout, project_file
+from layout_review_server import _resolve_layer_hires_size, _resolve_v3_path, confirmed_layout, project_file
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
@@ -91,15 +91,101 @@ def export_unity_images(project: Path, layout: dict[str, Any]) -> dict[str, Any]
     return {'spriteMode': 'Single', 'sprites': sprites}
 
 
-def export_independent_v3(project: Path, layout: dict[str, Any], engine: str) -> dict[str, Any]:
+def _clamp_margin_pair(a: int, b: int, limit: int) -> tuple[int, int]:
+    if a + b < limit:
+        return a, b
+    excess = (a + b) - (limit - 1)
+    reduce_a = (excess * a) // max(1, a + b)
+    a = max(0, a - reduce_a)
+    b = max(0, b - (excess - reduce_a))
+    if a + b >= limit:
+        b = max(0, limit - 1 - a)
+    if a + b >= limit:
+        a = max(0, limit - 1)
+        b = 0
+    return a, b
+
+
+def _resolve_v3_export_margins(
+    project: Path,
+    layer: dict[str, Any],
+    target_w: int,
+    target_h: int,
+    layout_dir: Path | None,
+    screen_id: str | None,
+) -> list[int]:
+    """Compute exact 1:1 texture 9-slice margins [left, right, top, bottom] for v3 layers."""
+    slice_value = layer.get("slice")
+    if not isinstance(slice_value, dict) or slice_value.get("type") != "9-slice":
+        return [0, 0, 0, 0]
+
+    raw_margins = slice_value.get("margins")
+    raw_ratio = slice_value.get("margins_ratio")
+    if (
+        isinstance(raw_margins, list)
+        and len(raw_margins) == 4
+        and all(isinstance(v, int) and v >= 0 for v in raw_margins)
+    ):
+        l, r, t, b = (int(v) for v in raw_margins)
+        if l + r < target_w and t + b < target_h:
+            hires_size = _resolve_layer_hires_size(project, layer, layout_dir, screen_id)
+            if hires_size is None or hires_size == (target_w, target_h):
+                return [l, r, t, b]
+            src_w, src_h = hires_size
+        else:
+            hires_size = _resolve_layer_hires_size(project, layer, layout_dir, screen_id)
+            src_w, src_h = hires_size if hires_size is not None else (max(target_w, l + r + 1), max(target_h, t + b + 1))
+        border_scale = slice_value.get("border_scale")
+        s = float(border_scale) if border_scale is not None and float(border_scale) > 0 else min(1.0, target_w / src_w, target_h / src_h)
+        dst_l = max(1, int(round(l * s))) if l > 0 else 0
+        dst_r = max(1, int(round(r * s))) if r > 0 else 0
+        dst_t = max(1, int(round(t * s))) if t > 0 else 0
+        dst_b = max(1, int(round(b * s))) if b > 0 else 0
+        dl, dr = _clamp_margin_pair(dst_l, dst_r, target_w)
+        dt, db = _clamp_margin_pair(dst_t, dst_b, target_h)
+        return [dl, dr, dt, db]
+
+    if (
+        isinstance(raw_ratio, list)
+        and len(raw_ratio) == 4
+        and all(isinstance(v, (int, float)) and v >= 0 for v in raw_ratio)
+    ):
+        ratios = [float(v) for v in raw_ratio]
+    else:
+        ratios = [0.25, 0.25, 0.25, 0.25]
+
+    dl = max(1, int(round(target_w * ratios[0]))) if ratios[0] > 0 else 0
+    dr = max(1, int(round(target_w * ratios[1]))) if ratios[1] > 0 else 0
+    dt = max(1, int(round(target_h * ratios[2]))) if ratios[2] > 0 else 0
+    db = max(1, int(round(target_h * ratios[3]))) if ratios[3] > 0 else 0
+    dl, dr = _clamp_margin_pair(dl, dr, target_w)
+    dt, db = _clamp_margin_pair(dt, db, target_h)
+    return [dl, dr, dt, db]
+
+
+def export_independent_v3(
+    project: Path,
+    layout: dict[str, Any],
+    engine: str,
+    *,
+    layout_dir: Path | None = None,
+    page_id: str | None = None,
+) -> dict[str, Any]:
     """Export standalone PNG layer manifest with Unity/Cocos center-origin coordinates."""
+    project_root = project.resolve()
     if 'pages' in layout and 'layers' not in layout:
         pages_out: dict[str, Any] = {}
         for entry in layout['pages']:
-            page_id = entry.get('page_id') or entry.get('id')
-            page_layout_path = project_file(project, entry['layout_path'])
+            pid = entry.get('page_id') or entry.get('id')
+            page_layout_path = project_file(project_root, entry['layout_path'])
             page_layout = load_json(page_layout_path)
-            pages_out[page_id] = export_independent_v3(project, page_layout, engine)
+            pages_out[pid] = export_independent_v3(
+                project_root,
+                page_layout,
+                engine,
+                layout_dir=page_layout_path.parent,
+                page_id=pid,
+            )
         if engine == 'unity':
             return {'spriteMode': 'Single', 'pages': pages_out}
         return {'pages': pages_out}
@@ -107,7 +193,8 @@ def export_independent_v3(project: Path, layout: dict[str, Any], engine: str) ->
     canvas_w = float(layout['canvas']['width'])
     canvas_h = float(layout['canvas']['height'])
     half_w, half_h = canvas_w / 2.0, canvas_h / 2.0
-    screen_id = layout.get('screen_id') if isinstance(layout.get('screen_id'), str) else None
+    raw_sid = layout.get('screen_id') if isinstance(layout.get('screen_id'), str) else None
+    screen_id = page_id or raw_sid
     placements = []
     sprites_unity = []
     frames_cocos = {}
@@ -116,22 +203,21 @@ def export_independent_v3(project: Path, layout: dict[str, Any], engine: str) ->
 
     for layer in sorted(layout['layers'], key=lambda item: (int(item.get('zIndex', 0)), str(item.get('id', '')))):
         asset = layer['file']
-        asset_path = project_file(project, asset)
-        if not asset_path.is_file() and screen_id:
-            alt = project_file(project, f'pages/{screen_id}/{asset}')
-            if alt.is_file():
-                asset_path = alt
+        asset_path = _resolve_v3_path(project_root, asset, layout_dir, screen_id)
+        texture_rel = asset_path.resolve().relative_to(project_root).as_posix()
         with Image.open(asset_path) as image:
             width, height = image.size
         layer_id = layer['id']
         slice_spec = layer.get('slice') or {'type': 'full', 'margins': [0, 0, 0, 0]}
-        left, right, top, bottom = margins({'slice': slice_spec})
+        left, right, top, bottom = _resolve_v3_export_margins(
+            project_root, layer, width, height, layout_dir, screen_id
+        )
         cx = float(layer.get('centerX', float(layer['x']) + float(layer['width']) / 2.0))
         cy = float(layer.get('centerY', float(layer['y']) + float(layer['height']) / 2.0))
         placements.append({
             'id': layer_id,
             'zIndex': int(layer['zIndex']),
-            'texture': asset,
+            'texture': texture_rel,
             'topLeft': {'x': layer['x'], 'y': layer['y'], 'width': layer['width'], 'height': layer['height']},
             'anchoredX': round(cx - half_w, 2),
             'anchoredY': round(half_h - cy, 2),
@@ -139,26 +225,26 @@ def export_independent_v3(project: Path, layout: dict[str, Any], engine: str) ->
         })
         sprites_unity.append({
             'name': layer_id,
-            'texture': asset,
+            'texture': texture_rel,
             'rect': [0, 0, width, height],
             'pivot': [0.5, 0.5],
             'border': [left, bottom, right, top],
             'pixelsPerUnit': 100,
         })
         frames_cocos[layer_id] = {
-            'texture': asset,
+            'texture': texture_rel,
             'rect': {'x': 0, 'y': 0, 'width': width, 'height': height},
             'offset': {'x': 0, 'y': 0},
             'originalSize': {'width': width, 'height': height},
             'capInsets': [left, right, top, bottom],
         }
         resources_godot[layer_id] = {
-            'texture': asset,
+            'texture': texture_rel,
             'region': [0, 0, width, height],
             'patch_margins': [left, right, top, bottom],
         }
         sprites_generic[layer_id] = {
-            'texture': asset,
+            'texture': texture_rel,
             'region': [0, 0, width, height],
             'slice': slice_spec,
         }

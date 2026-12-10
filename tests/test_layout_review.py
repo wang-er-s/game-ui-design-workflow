@@ -431,6 +431,76 @@ class LayoutReviewTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'approvals.yaml'):
                     confirmed_layout(self.project)
 
+    def test_multipage_v3_page_relative_assets_and_hires_nine_slice_and_export(self) -> None:
+        import urllib.request
+        from export_engine_manifest import export_manifests
+        from layout_review_server import layout_snapshot
+
+        shared_dir = self.project / 'assets' / 'shared' / 'layers'
+        shared_dir.mkdir(parents=True)
+        Image.new('RGBA', (200, 120), 'green').save(shared_dir / 'shared_btn.png')
+        page_dir = self.project / 'pages' / 'home'
+        (page_dir / 'layers_1to1').mkdir(parents=True)
+        Image.new('RGBA', (100, 60), 'green').save(page_dir / 'layers_1to1' / 'btn.png')
+
+        page_layout = {
+            'schema_version': 3,
+            'screen_id': 'home',
+            'canvas': {'width': 400, 'height': 300},
+            'coordinateOrigin': 'top-left',
+            'layers': [
+                {
+                    'zIndex': 1, 'id': 'btn_hires_margins',
+                    'file': 'layers_1to1/btn.png',
+                    'hires_file': '../../assets/shared/layers/shared_btn.png',
+                    'x': 20, 'y': 20, 'width': 100, 'height': 60,
+                    'slice': {'type': '9-slice', 'margins': [40, 40, 24, 24]},
+                },
+                {
+                    'zIndex': 2, 'id': 'btn_bare_slice',
+                    'file': '../../assets/shared/layers/shared_btn.png',
+                    'x': 150, 'y': 20, 'width': 100, 'height': 60,
+                    'slice': {'type': '9-slice'},
+                },
+            ],
+        }
+        (page_dir / 'layout.json').write_text(json.dumps(page_layout))
+        index_layout = {
+            'schema_version': 3,
+            'pages': [{'page_id': 'home', 'layout_path': 'pages/home/layout.json'}],
+        }
+        (self.project / 'layout.json').write_text(json.dumps(index_layout))
+        self.layout = index_layout
+
+        # Validate + snapshot + HTTP GET /api/layout + GET /api/image all handle multi-page relative paths & hi-res margins.
+        files = validate_layout(self.project, index_layout)
+        self.assertIn('pages/home/layers_1to1/btn.png', files)
+        l_sha, i_sha = layout_snapshot(self.project, index_layout)
+        self.write_delivery_approval({'layout_sha256': l_sha, 'images_sha256': i_sha})
+
+        self.start_server()
+        status, state = self.request('GET', '/api/layout')
+        self.assertEqual(status, 200, state)
+        self.assertEqual(state['asset_sizes'].get('pages/home/layers_1to1/btn.png'), [100, 60])
+        with urllib.request.urlopen(f"{self.origin}/api/image?path=pages/home/layers_1to1/btn.png", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertTrue(resp.read().startswith(b'\x89PNG'))
+
+        # Export independent v3 scales hi-res 9-slice [40,40,24,24] down 0.5x -> [20,20,12,12] and emits relative texture.
+        (self.project / 'contracts' / 'atlas-contract.yaml').write_text('schema_version: 1\natlases: []\n')
+        exp_contract = self.project / 'contracts' / 'export-contract.yaml'
+        exp_contract.write_text(json.dumps({
+            'schema_version': 1, 'project_id': self.project.name, 'status': 'draft',
+            'source_atlas_id': None, 'layout_path': 'layout.json',
+            'targets': [{'engine': 'unity', 'format': 'json-manifest', 'manifest_path': 'exports/unity/home.json', 'native_project_files': False}],
+            'review': {'complete': True},
+        }))
+        export_manifests(self.project, self.project / 'contracts' / 'atlas-contract.yaml', exp_contract, force=True)
+        unity_data = json.loads((self.project / 'exports/unity/home.json').read_text())
+        hires_p = next(p for p in unity_data['pages']['home']['placements'] if p['id'] == 'btn_hires_margins')
+        self.assertEqual(hires_p['texture'], 'pages/home/layers_1to1/btn.png')
+        hires_s = next(s for s in unity_data['pages']['home']['sprites'] if s['name'] == 'btn_hires_margins')
+        self.assertEqual(hires_s['border'], [20, 12, 20, 12])
 
 
 if __name__ == '__main__':

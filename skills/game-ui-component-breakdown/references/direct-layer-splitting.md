@@ -328,12 +328,16 @@ python3 scripts/rebuild_and_verify.py \
   --project specs/<project-id> \
   --enforce-tight
 
-# 多页汇总离线验收台（必产 verification/all_pages_overview.html）
+# 多页汇总离线验收台（必产 verification/all_pages_overview.html 与根目录 verification/verification_report.json）
 python3 scripts/rebuild_and_verify.py \
   --build-overview specs/<project-id>/layout.json \
   --out-html specs/<project-id>/verification/all_pages_overview.html \
   --project specs/<project-id> \
   --shared-library specs/<project-id>/contracts/asset-library.json
+
+# 按需打包并写入交付包 SHA-256（approvals.yaml delivery.target 与 asset 均填该交付包 manifest ID，例如 delivery-bundle-v1）
+python3 -m zipfile -c specs/<project-id>/exports/<project-id>-delivery-v1.zip \
+  specs/<project-id>/layout.json specs/<project-id>/pages specs/<project-id>/assets specs/<project-id>/verification
 ```
 
 以下 **必交可视化验收产物与交付动作** 缺一不可（程序指标与看图结论分别记录到 `tasks.md`）：

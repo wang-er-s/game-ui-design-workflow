@@ -105,4 +105,9 @@ for(const edge of ['nw','n','ne','e','se','s','sw','w']){
   assert.deepEqual(model.snapBox(narrow,narrow,'e',[[3,2000,10,20]],6,true),{box:narrow,guides:[]},'a short edge must not cause a large proportional jump');
   assert.deepEqual(model.snapBox([0,0,10,10],[9,0,1,10],'w',[[10,50,10,10]],6),{box:[9,0,1,10],guides:[]},'snapping cannot collapse or invert a box');
 }
+assert.throws(
+  ()=>model.upgrade({schema_version:3,screen_id:'home',canvas:{width:100,height:100},layers:[]}),
+  /rebuilt_preview\.html for v3/,
+  'upgrade() must fail cleanly with clear error on v3 layouts instead of crashing on data.pages'
+);
 console.log('PASS: layout migration, hierarchy, anchors, parenting, shared resources, nine-slice, alignment targets, move/resize snapping, fixed edges, aspect ratios and centered scaling');

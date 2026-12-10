@@ -27,13 +27,13 @@
 
 ## 4. 多页共享与可选工具（按需；单页注明不适用）
 
-- [ ] [shared] 多页公共素材用 `scripts/asset_library.py build --from-shared-dir <shared_dir> [--shared-manifest <manifest>] --output contracts/asset-library.json` 登记，核对全部引用页 `shared_ref` 指向同一高清资产；汇总多页 v3 `layout.json` 并运行 `scripts/rebuild_and_verify.py --build-overview <layout.json> --out-html verification/all_pages_overview.html --project specs/{{PROJECT_ID}} --shared-library contracts/asset-library.json` 生成多页离线总览验收台（并排/叠加/卷帘实时拼装 + 公共散图池跨页跳转）；若用户要求中途审核则运行 `shared_resource_review_server.py` 并记 `shared-assets`
+- [ ] [shared] 多页公共素材用 `scripts/asset_library.py build --from-shared-dir <shared_dir> [--shared-manifest <manifest>] --output contracts/asset-library.json` 登记，核对全部引用页 `shared_ref` 指向同一高清资产；汇总多页 v3 `layout.json` 并运行 `scripts/rebuild_and_verify.py --build-overview <layout.json> --out-html verification/all_pages_overview.html --project specs/{{PROJECT_ID}} --shared-library contracts/asset-library.json` 生成多页离线总览验收台与根级 `verification/verification_report.json`（含 `layout_sha256`、`images_sha256`）；若用户要求中途审核则运行 `shared_resource_review_server.py` 并记 `shared-assets`
 - [ ] [optional] 若用户要求交互调整 Hierarchy/九宫格切线，运行 `scripts/layout_review_server.py`；若使用雪碧图模式，更新 `sprite-contract.yaml`
 
 ## 5. 交付验收、按需引擎导出与严格校验
 
 - [ ] [register] 同步更新 `contracts/component-contract.yaml` 与 `contracts/asset-manifest.yaml`（真实路径、尺寸、SHA-256、来源链与 `matte_mode`）；失败项标 `pending-generation`
-- [ ] [stop] 向用户展示 `comparison_side_by_side.png`、`zoom_verify_*.png`、**可点击离线 HTML 预览链接**（单页 `verification/rebuilt_preview.html`，多页 `verification/all_pages_overview.html` 及各页 `rebuilt_preview.html`，支持并排/叠加/卷帘实时散图拼装与原图对比）、`layers/` + `layers_1to1/` 与 `layout.json` 做**一次交付验收**；批准后按 `verification_report.json` 写入 `contracts/approvals.yaml` 的 `delivery`（绑定 `layout_path`、`layout_sha256`、`images_sha256` 与包哈希）
+- [ ] [stop] 向用户展示 `comparison_side_by_side.png`、`zoom_verify_*.png`、**可点击离线 HTML 预览链接**（单页 `verification/rebuilt_preview.html`，多页 `verification/all_pages_overview.html` 及各页 `rebuilt_preview.html`，支持并排/叠加/卷帘实时散图拼装与原图对比）、`layers/` + `layers_1to1/` 与 `layout.json` 做**一次交付验收**；批准后按需用 `python3 -m zipfile -c` 打包交付物并按 `verification/verification_report.json` 写入 `contracts/approvals.yaml` 的 `delivery`（`target` 与 `asset` 均为交付包 manifest ID，绑定 `layout_path`、`layout_sha256`、`images_sha256` 与包哈希）
 - [ ] [engine] 若用户要求引擎 JSON / 9-slice / 可选 Atlas，复用同一 `delivery` 记录运行 `scripts/export_engine_manifest.py`（按需先跑 `build_sprite_atlas.py`）；未要求则注明不适用
 - [ ] [validate] 运行 `python3 scripts/validate_project.py specs/{{PROJECT_ID}} --strict --delivery` 并修复全部错误与警告
 

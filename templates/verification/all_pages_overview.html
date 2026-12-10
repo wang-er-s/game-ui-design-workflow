@@ -625,8 +625,10 @@
           </div>
           <div class="stage-slot" id="rebuiltSlot">
             <div class="stage bg-checker" id="stage">
-              <div id="layersMount"></div>
-              <div id="textMount" style="position:absolute;inset:0;z-index:9000;pointer-events:none;"></div>
+              <div id="isolatedRenderRoot" style="position:absolute;inset:0;z-index:1;isolation:isolate;">
+                <div id="layersMount"></div>
+                <div id="textMount" style="position:absolute;inset:0;pointer-events:none;"></div>
+              </div>
               <img class="orig-overlay" id="origOverlayImg" alt="Original overlay" />
               <img class="curtain-orig" id="curtainOrigImg" alt="Original curtain" />
               <div class="shared-outlines-layer" id="rebuiltSharedOutlines"></div>
@@ -692,12 +694,21 @@ function escHtml(val) {
 }
 function normSharedRef(ref) {
   if (!ref) return "";
-  let s = String(ref).trim();
+  let s = String(ref).trim().split(/[\\/]/).pop();
   if (s.toLowerCase().endsWith(".png")) s = s.slice(0, -4);
-  if (s.includes("@")) s = s.split("@")[0];
-  return s.split(/[\\/]/).pop();
+  if (s.endsWith("@")) s = s.slice(0, -1);
+  return s;
+}
+function sanitizeCssColor(col, fallback) {
+  const s = String(col || "").trim();
+  if (/^(#[0-9a-fA-F]{3,8}|rgba?\(\s*[\d.,%\s]+\)|hsla?\(\s*[\d.,%\s]+\)|[a-zA-Z]{1,32})$/.test(s)) return s;
+  return fallback;
 }
 
+if (!overviewData || !Array.isArray(overviewData.pages)) {
+  const vp = document.getElementById("viewport");
+  if (vp) vp.innerHTML = '<div style="padding:32px;color:#94a3b8;font-size:14px;">未嵌入 overviewData（此为未渲染 HTML 模板，请通过 rebuild_and_verify.py --build-overview 生成后查看）</div>';
+} else {
 const summary = overviewData.summary || {};
 const pages = overviewData.pages || [];
 const sharedAssets = overviewData.shared_assets || [];
@@ -873,8 +884,13 @@ function inspectLayer(layer) {
   const sharedBadge = layer.shared_ref
     ? `<span class="shared-tag clickable" id="inspJumpShared" title="点击跳转到公共散图池定位该资产">shared_ref: ${escHtml(layer.shared_ref)} ↗</span>`
     : `<span class="unique-tag">页面独有 Unique</span>`;
+  const sliceMargins = layer.slice && Array.isArray(layer.slice.margins)
+    ? ` [${escHtml(layer.slice.margins.join(","))}]`
+    : (layer.slice && layer.slice.margins_ratio
+      ? ` ratio[${escHtml(Array.isArray(layer.slice.margins_ratio) ? layer.slice.margins_ratio.join(",") : String(layer.slice.margins_ratio))}]`
+      : "");
   const sliceTxt = layer.slice && layer.slice.type
-    ? ` | <span class="k">Slice:</span> ${escHtml(layer.slice.type)}`
+    ? ` | <span class="k">Slice:</span> ${escHtml(layer.slice.type)}${sliceMargins}`
     : "";
   inspectorEl.innerHTML =
     `<div class="insp-top">` +
@@ -1018,7 +1034,7 @@ function selectPage(pageId, focusSharedId) {
       const ox = Number(layer.shadow.offsetX ?? 0);
       const oy = Number(layer.shadow.offsetY ?? 4);
       const bl = Math.max(0, Number(layer.shadow.blur ?? 8));
-      const col = String(layer.shadow.color || "rgba(0,0,0,0.22)");
+      const col = sanitizeCssColor(layer.shadow.color, "rgba(0,0,0,0.22)");
       img.style.filter = `drop-shadow(${ox}px ${oy}px ${bl}px ${col})`;
     }
     img.addEventListener("mouseenter", () => setHover(layer.id));
@@ -1038,6 +1054,8 @@ function selectPage(pageId, focusSharedId) {
     const el = document.createElement("div");
     el.className = "text-node";
     el.textContent = t.text || "";
+    const tz = (t.zIndex != null && Number.isFinite(Number(t.zIndex))) ? Number(t.zIndex) : 9000;
+    el.style.zIndex = String(tz);
     const isCentered = (t.centerX != null && t.centerY != null);
     const px = isCentered ? t.centerX : (t.x ?? 0);
     const py = isCentered ? t.centerY : (t.y ?? 0);
@@ -1062,7 +1080,8 @@ function selectPage(pageId, focusSharedId) {
   let firstMatchedLayer = null;
   let matchedCount = 0;
   for (const layer of [...activeLayers].reverse()) {
-    const isMatch = focusedSharedRef && normSharedRef(layer.shared_ref) === focusedSharedRef;
+    const lr = normSharedRef(layer.shared_ref);
+    const isMatch = Boolean(focusedSharedRef && (lr === focusedSharedRef || lr.split("@")[0] === focusedSharedRef));
     if (isMatch) {
       matchedCount += 1;
       if (!firstMatchedLayer) firstMatchedLayer = layer;
@@ -1139,7 +1158,7 @@ function selectPage(pageId, focusSharedId) {
   renderPageSidebar();
   renderSharedOutlines();
   refreshHighlight();
-  setMode(activeOrigUrl ? currentMode : "overlay");
+  applyMode(activeOrigUrl ? preferredMode : "overlay");
 }
 
 function hitTestAtCanvasPoint(cx, cy) {
@@ -1191,7 +1210,8 @@ function setCurtainPos(pct) {
   }
 }
 
-function setMode(mode) {
+let preferredMode = "side-by-side";
+function applyMode(mode) {
   if (!activeOrigUrl && mode !== "overlay") mode = "overlay";
   currentMode = mode;
   document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
@@ -1212,6 +1232,10 @@ function setMode(mode) {
     setCurtainPos(curtainPct);
   }
   applyScale();
+}
+function setMode(mode) {
+  preferredMode = mode;
+  applyMode(mode);
 }
 
 function applyScale() {
@@ -1400,6 +1424,7 @@ window.addEventListener("resize", applyScale);
 renderSharedGallery();
 if (activePageId) {
   selectPage(activePageId);
+}
 }
 </script>
 </body>

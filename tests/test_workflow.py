@@ -337,3 +337,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual((ready["state"], ready["step"]), ("needs-user", "delivery"))
         snap = ready["snapshots"][0]
         self.assertEqual((snap["layout_sha256"], snap["images_sha256"]), layout_snapshot(self.project, index_layout))
+
+        # Removing pages/home/layout.json marks home incomplete even though layers_1to1 PNGs still exist!
+        (self.project / "pages/home/layout.json").unlink()
+        stale_status = workflow(self.project)
+        self.assertEqual(stale_status["pages"]["home"]["state"], "needs-agent")
+        self.assertEqual(stale_status["pages"]["home"]["step"], "direct-layer-split")
+        self.assertNotEqual(stale_status["next"]["step"], "delivery")

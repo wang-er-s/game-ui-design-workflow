@@ -48,20 +48,61 @@ def _resolve_v3_path(
     layout_dir: Path | None = None,
     screen_id: str | None = None,
 ) -> Path:
-    """Resolve a v3 layout file path relative to project root, or layout_dir / pages/<screen_id>."""
+    """Resolve a v3 layout file path relative to layout_dir, pages/<screen_id>, or project root."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f'file path must stay inside {project.name}')
+    raw = value.strip()
+    if '\\' in raw or raw.startswith('/') or Path(raw).is_absolute():
+        raise ValueError(f'file path escapes project: {value!r}')
     project_root = project.resolve()
-    primary = project_file(project_root, value)
+    candidates: list[Path] = []
+    if layout_dir is not None:
+        candidates.append((layout_dir.resolve() / raw).resolve())
+    if isinstance(screen_id, str) and screen_id.strip():
+        candidates.append((project_root / 'pages' / screen_id / raw).resolve())
+    for candidate in candidates:
+        if candidate.is_relative_to(project_root) and candidate.is_file():
+            return candidate
+    primary = project_file(project_root, raw)
     if primary.is_file():
         return primary
-    if layout_dir is not None:
-        candidate = (layout_dir.resolve() / value).resolve()
-        if candidate.is_relative_to(project_root) and candidate.is_file():
-            return candidate
-    if isinstance(screen_id, str) and screen_id.strip():
-        candidate = (project_root / 'pages' / screen_id / value).resolve()
-        if candidate.is_relative_to(project_root) and candidate.is_file():
-            return candidate
+    for candidate in candidates:
+        if not candidate.is_relative_to(project_root):
+            raise ValueError(f'file path escapes project: {value!r}')
     return primary
+
+
+def _resolve_layer_hires_size(
+    project: Path,
+    layer: dict[str, Any],
+    layout_dir: Path | None,
+    screen_id: str | None,
+) -> tuple[int, int] | None:
+    """Return hi-res (w, h) for hires_file or shared_ref when resolvable inside project."""
+    candidates: list[Path] = []
+    hires_ref = layer.get('hires_file')
+    if isinstance(hires_ref, str) and hires_ref.strip():
+        try:
+            candidates.append(_resolve_v3_path(project, hires_ref, layout_dir, screen_id))
+        except ValueError:
+            pass
+    shared_ref = layer.get('shared_ref')
+    if isinstance(shared_ref, str) and shared_ref.strip():
+        try:
+            shared_path = _resolve_shared_ref(project, shared_ref, str(layer.get('id', 'layer')))
+            if shared_path is not None:
+                candidates.append(shared_path)
+        except ValueError:
+            pass
+    for path in candidates:
+        if path.is_file():
+            try:
+                with Image.open(path) as image:
+                    if image.format == 'PNG':
+                        return image.size
+            except (OSError, ValueError):
+                continue
+    return None
 
 
 def _resolve_shared_ref(project: Path, shared_ref: Any, layer_id: str) -> Path | None:
@@ -225,16 +266,23 @@ def validate_layout(project: Path, data: Any, *, layout_dir: Path | None = None)
                     if (not isinstance(margins, list) or len(margins) != 4
                             or any(type(v) is not int or v < 0 for v in margins)):
                         raise ValueError(f'{layer["id"]}: slice margins must be four non-negative integers')
-                    if slicing.get('type') == '9-slice' and (margins[0] + margins[1] >= pw or margins[2] + margins[3] >= ph):
-                        raise ValueError(f'{layer["id"]}: 9-slice margins must leave a positive center')
+                    if slicing.get('type') == '9-slice':
+                        fits_1to1 = margins[0] + margins[1] < pw and margins[2] + margins[3] < ph
+                        if not fits_1to1:
+                            hires_size = _resolve_layer_hires_size(project, layer, layout_dir, screen_id)
+                            fits_hires = (
+                                hires_size is not None
+                                and margins[0] + margins[1] < hires_size[0]
+                                and margins[2] + margins[3] < hires_size[1]
+                            )
+                            if not fits_hires:
+                                raise ValueError(f'{layer["id"]}: 9-slice margins must leave a positive center')
                 if margins_ratio is not None:
                     if (not isinstance(margins_ratio, list) or len(margins_ratio) != 4
                             or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 or v >= 0.5 for v in margins_ratio)):
                         raise ValueError(f'{layer["id"]}: slice margins_ratio must be four numbers in [0, 0.5)')
                     if margins_ratio[0] + margins_ratio[1] >= 1.0 or margins_ratio[2] + margins_ratio[3] >= 1.0:
                         raise ValueError(f'{layer["id"]}: 9-slice margins_ratio must leave a positive center')
-                if slicing.get('type') == '9-slice' and margins is None and margins_ratio is None:
-                    raise ValueError(f'{layer["id"]}: 9-slice requires margins or margins_ratio')
             if 'shadow' in layer and layer['shadow'] is not None:
                 shadow = layer['shadow']
                 if not isinstance(shadow, dict):
@@ -517,7 +565,7 @@ def main() -> int:
             raise ValueError('--layout and --draft must be different files')
         initial = destination if destination.exists() else draft
         baseline = json.loads(initial.read_text(encoding='utf-8'))
-        files = validate_layout(project, baseline)
+        files = validate_layout(project, baseline, layout_dir=initial.parent)
         if destination in files.values() or destination in {editor.resolve(), Path(__file__).resolve()}:
             raise ValueError('layout destination would overwrite an input or editor')
         identity = editable_identity(baseline) if baseline['schema_version'] == 1 else None
@@ -537,7 +585,7 @@ def main() -> int:
             data = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError) as error:
             raise ValueError(f'cannot read layout {path.name}: {error}') from error
-        validate_layout(project, data)
+        validate_layout(project, data, layout_dir=path.parent)
         if not allowed(data):
             raise ValueError('layout asset list changed outside the editor; restart the server')
         return data
@@ -573,6 +621,8 @@ def main() -> int:
                         data = load()
                         sizes = {}
                         for name, path in files.items():
+                            if path.suffix.lower() == '.json':
+                                continue
                             with Image.open(path) as image:
                                 sizes[name] = list(image.size)
                         fingerprint = image_fingerprint(files)
@@ -584,7 +634,12 @@ def main() -> int:
                 elif route.path == '/api/image':
                     name = (parse_qs(route.query).get('path') or [''])[0]
                     path = files.get(name)
-                    if path is None or project_file(project, name) != path:
+                    if (
+                        path is None
+                        or path.suffix.lower() == '.json'
+                        or not path.is_file()
+                        or not path.resolve().is_relative_to(project.resolve())
+                    ):
                         self.send_error(404)
                     else:
                         self.send_data(200, mimetypes.guess_type(path.name)[0] or 'image/png', path.read_bytes())
@@ -611,7 +666,7 @@ def main() -> int:
                 data = request.get('layout')
                 if not isinstance(data, dict):
                     raise ValueError('layout must be an object')
-                validate_layout(project, data)
+                validate_layout(project, data, layout_dir=destination.parent)
                 data = layout_content(data)
                 if not allowed(data):
                     raise ValueError('registered resources, source pages and page sizes cannot change in the editor')

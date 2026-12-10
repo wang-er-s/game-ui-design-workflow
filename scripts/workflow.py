@@ -16,7 +16,7 @@ import yaml
 from PIL import Image
 
 from asset_library import check_shared_reviews, library_key, load_library, reference_key
-from layout_review_server import layout_snapshot, project_file
+from layout_review_server import _resolve_v3_path, layout_snapshot, project_file
 from shared_resource_review import load_batch, submitted_items
 from split_sprite_sheet import (
     SplitSettings, file_digest, regions_confirmed, reviewed_boxes, split_sprite_sheet,
@@ -249,6 +249,7 @@ def page_status(project: Path, screen: dict, assets: dict, approvals: list[dict]
                     and isinstance(page_layout.get("layers"), list)
                     and page_layout["layers"]
                     and page_layout.get("screen_id") in (None, screen_id)
+                    and has_page_1to1
                 ):
                     return action(
                         "complete",
@@ -258,14 +259,6 @@ def page_status(project: Path, screen: dict, assets: dict, approvals: list[dict]
                         **info,
                         shared_keys=[],
                     )
-            if has_page_1to1:
-                return action(
-                    "complete",
-                    "direct-layer-split",
-                    "Direct layer split 1:1 assets exist",
-                    **info,
-                    shared_keys=[],
-                )
 
             direct_layout_path = project_file(project, "layout.json")
             layers_1to1_dir = project / "layers_1to1"
@@ -288,7 +281,9 @@ def page_status(project: Path, screen: dict, assets: dict, approvals: list[dict]
                                     entry_data = read_data(entry_path) if entry_path.is_file() else {}
                                 except DATA_ERRORS:
                                     entry_data = {}
-                                if entry_data.get("schema_version") == 3 and isinstance(entry_data.get("layers"), list) and entry_data["layers"]:
+                                entry_1to1 = entry_path.parent / "layers_1to1" if isinstance(entry_layout, str) else page_1to1_dir
+                                has_entry_1to1 = (entry_1to1.is_dir() and any(entry_1to1.glob("*.png"))) or has_page_1to1 or has_root_1to1
+                                if entry_data.get("schema_version") == 3 and isinstance(entry_data.get("layers"), list) and entry_data["layers"] and has_entry_1to1:
                                     return action(
                                         "complete",
                                         "direct-layer-split",
@@ -303,7 +298,7 @@ def page_status(project: Path, screen: dict, assets: dict, approvals: list[dict]
                         source_matches = False
                         if isinstance(layout_source, str) and layout_source:
                             try:
-                                source_matches = project_file(project, layout_source) == source
+                                source_matches = _resolve_v3_path(project, layout_source, direct_layout_path.parent, layout_screen or screen_id) == source
                             except DATA_ERRORS:
                                 source_matches = False
                         matches_this_screen = (
@@ -311,7 +306,7 @@ def page_status(project: Path, screen: dict, assets: dict, approvals: list[dict]
                             or (layout_screen is None and source_matches)
                             or (single_page and layout_screen is None and layout_source is None)
                         )
-                        if matches_this_screen:
+                        if matches_this_screen and has_root_1to1:
                             return action(
                                 "complete",
                                 "direct-layer-split",
@@ -320,13 +315,12 @@ def page_status(project: Path, screen: dict, assets: dict, approvals: list[dict]
                                 **info,
                                 shared_keys=[],
                             )
-            if single_page and has_root_1to1:
+            if (single_page and (has_root_1to1 or direct_layout_path.is_file())) or (has_page_1to1 and not page_layout_path.is_file()):
                 return action(
-                    "complete",
+                    "needs-agent",
                     "direct-layer-split",
-                    "Direct layer split 1:1 assets exist",
+                    f"Complete direct-layer-split outputs (both layout.json and layers_1to1 PNGs) for {screen_id!r}",
                     **info,
-                    shared_keys=[],
                 )
             is_multipage_direct = (
                 (project / "pages" / screen_id).is_dir()
@@ -469,7 +463,7 @@ def delivery_status(project: Path, assets: dict, approvals: list[dict], pages: d
                     page_data = read_data(page_layout_path)
                     layout_snapshot(project, page_data, layout_dir=page_layout_path.parent)
                     src_ref = page_data.get("source")
-                    if src_ref and project_file(project, src_ref) != project_file(project, pages[page_id]["source"]):
+                    if src_ref and _resolve_v3_path(project, src_ref, page_layout_path.parent, page_id) != project_file(project, pages[page_id]["source"]):
                         raise ValueError(f"Layout source for {page_id} is not the current approved page")
                 complete_count = len(per_page_layouts)
                 missing_pages = [pid for pid in pages if pid not in per_page_layouts]
@@ -501,7 +495,8 @@ def delivery_status(project: Path, assets: dict, approvals: list[dict], pages: d
                 page_layout_path = project_file(project, entry["layout_path"])
                 page_data = read_data(page_layout_path)
                 source_ref = entry.get("source") or page_data.get("source")
-                if source_ref and project_file(project, source_ref) != project_file(project, current["source"]):
+                src_base = project if entry.get("source") else page_layout_path.parent
+                if source_ref and _resolve_v3_path(project, source_ref, src_base, page_id) != project_file(project, current["source"]):
                     raise ValueError(f"Layout source for {page_id} is not the current approved page")
             complete_count = len(index_by_id)
         elif data.get("schema_version") == 3:
@@ -513,11 +508,11 @@ def delivery_status(project: Path, assets: dict, approvals: list[dict], pages: d
             if source_ref:
                 target_screen = data.get("screen_id")
                 if target_screen and target_screen in pages:
-                    if project_file(project, source_ref) != project_file(project, pages[target_screen]["source"]):
+                    if _resolve_v3_path(project, source_ref, layout.parent, target_screen) != project_file(project, pages[target_screen]["source"]):
                         raise ValueError(f"Layout source for {target_screen} is not the current approved page")
                 elif len(pages) == 1:
                     only = next(iter(pages.values()))
-                    if project_file(project, source_ref) != project_file(project, only["source"]):
+                    if _resolve_v3_path(project, source_ref, layout.parent, only.get("screen_id")) != project_file(project, only["source"]):
                         raise ValueError("Layout source is not the current approved page")
             complete_count = 1
         else:

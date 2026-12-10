@@ -6,7 +6,7 @@ project_id: "{{PROJECT_ID}}"
 #   page-selection  页面选稿（入口 B）或指定源图授权（入口 A）（target 写页面 ID）
 #   page-final      最终页面验收（入口 B）或指定源图授权（入口 A）（target 写页面 ID）
 #   shared-assets   公共素材人工对比审核（多页项目按需；target 为批次 ID，绑定审核清单与结果）
-#   delivery        最终交付验收，含布局（target 写交付包或项目 ID）
+#   delivery        最终交付验收，含布局（target 写交付包 manifest ID，与 asset 一致）
 # page-selection 和 page-final 必须写 asset（manifest ID）与 asset_sha256（该文件 SHA-256）。
 # source 可省略，默认 user。试跑或自动化测试由父会话代答时写 source: test：
 # 流程可以继续，但对应的页面和交付包不能标 approved。

@@ -6,6 +6,7 @@ const LayoutModel=(()=>{
   const resource=(layout,node)=>layout.resources.find(item=>item.id===node.resource_id);
   function upgrade(input){
     const data=structuredClone(input);delete data.confirmation;
+    if(data.schema_version===3)throw new Error('layout_model.js only supports interactive schema_version 1/2 editing; use rebuilt_preview.html for v3');
     if(data.schema_version===2)return data;
     data.schema_version=2;data.resources=[];
     const assets=new Map();

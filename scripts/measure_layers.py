@@ -170,7 +170,7 @@ def measure_diff_region(
     p85 = float(np.percentile(fg_diffs, 85)) if fg_diffs.size else float(diff_thresh)
     solid_thresh = max(
         float(diff_thresh) + 4.0,
-        min(max(float(diff_thresh) * 2.2, 42.0), p85 * 0.65),
+        min(96.0, max(float(diff_thresh) * 2.2, 42.0, p85 * 0.55)),
     )
     grad_thresh = max(24.0, solid_thresh * 0.85)
 
@@ -341,8 +341,22 @@ def cmd_match_bg(args: argparse.Namespace) -> dict[str, Any]:
     if s_min <= 0 or s_max < s_min:
         raise ValueError("invalid --scale-range bounds")
 
+    bg_resized_from: list[int] | None = None
     with Image.open(args.pure_bg) as bg_im, Image.open(args.layer) as layer_im:
         bg_rgb_im = bg_im.convert("RGB")
+        if getattr(args, "orig", None) is not None:
+            with Image.open(args.orig) as orig_im:
+                orig_size = orig_im.size
+            if bg_rgb_im.size != orig_size:
+                orig_ratio = orig_size[0] / orig_size[1]
+                bg_ratio = bg_rgb_im.width / bg_rgb_im.height
+                if abs(orig_ratio - bg_ratio) / orig_ratio <= 0.02:
+                    bg_resized_from = [bg_rgb_im.width, bg_rgb_im.height]
+                    bg_rgb_im = bg_rgb_im.resize(orig_size, Image.Resampling.LANCZOS)
+                else:
+                    raise ValueError(
+                        f"image sizes differ with mismatched aspect ratio: orig={orig_size} vs pure_bg={bg_rgb_im.size}"
+                    )
         bw, bh = bg_rgb_im.size
         if args.roi:
             rx, ry, rw, rh = parse_roi(args.roi, bw, bh)
@@ -451,7 +465,7 @@ def cmd_match_bg(args: argparse.Namespace) -> dict[str, Any]:
 
     mae, b_scale, bx, by, bw_t, bh_t = best
     fx, fy = rx + bx, ry + by
-    return {
+    result = {
         "method": "match-bg",
         "x": fx,
         "y": fy,
@@ -463,13 +477,17 @@ def cmd_match_bg(args: argparse.Namespace) -> dict[str, Any]:
         "mae": round(mae, 3),
         "score": round(max(0.0, 1.0 - mae / 255.0), 4),
     }
+    if bg_resized_from is not None:
+        result["bg_resized_from"] = bg_resized_from
+    return result
 
 
-def _extract_layout_items(data: dict[str, Any]) -> tuple[int, dict[str, dict[str, float]]]:
-    """Read canvas width and {id: {x, y, width, height}} from SOP or v1/v2 layout.json."""
+def _extract_layout_items(data: dict[str, Any]) -> tuple[int, int, dict[str, dict[str, float]]]:
+    """Read canvas (width, height) and {id: {x, y, width, height}} from SOP or v1/v2 layout.json."""
     items: dict[str, dict[str, float]] = {}
     if isinstance(data.get("canvas"), dict) and isinstance(data.get("layers"), list):
         canvas_w = int(data["canvas"]["width"])
+        canvas_h = int(data["canvas"]["height"])
         for layer in data["layers"]:
             if isinstance(layer, dict) and isinstance(layer.get("id"), str):
                 items[layer["id"]] = {
@@ -478,10 +496,11 @@ def _extract_layout_items(data: dict[str, Any]) -> tuple[int, dict[str, dict[str
                     "width": float(layer["width"]),
                     "height": float(layer["height"]),
                 }
-        return canvas_w, items
+        return canvas_w, canvas_h, items
     if isinstance(data.get("pages"), list) and data["pages"]:
         page = data["pages"][0]
         canvas_w = int(page["size"][0])
+        canvas_h = int(page["size"][1])
         for node in page.get("nodes", []):
             if isinstance(node, dict) and isinstance(node.get("id"), str) and isinstance(node.get("bbox"), list):
                 x, y, w, h = node["bbox"]
@@ -491,13 +510,14 @@ def _extract_layout_items(data: dict[str, Any]) -> tuple[int, dict[str, dict[str
                     "width": float(w),
                     "height": float(h),
                 }
-        return canvas_w, items
+        return canvas_w, canvas_h, items
     raise ValueError("unrecognized layout.json structure")
 
 
 def cmd_check_symmetry(args: argparse.Namespace) -> tuple[dict[str, Any], bool]:
     data = json.loads(args.layout.read_text(encoding="utf-8"))
-    canvas_w, items = _extract_layout_items(data)
+    canvas_w, canvas_h, items = _extract_layout_items(data)
+    axis = getattr(args, "axis", "x")
     raw_groups = [g.strip() for g in args.groups.split(";") if g.strip()]
     if not raw_groups:
         raise ValueError("--groups must list at least one comma-separated group")
@@ -513,28 +533,38 @@ def cmd_check_symmetry(args: argparse.Namespace) -> tuple[dict[str, Any], bool]:
         missing = [i for i in ids if i not in items]
         if missing:
             raise ValueError(f"unknown layer ID(s) in layout: {', '.join(missing)}")
-        entries = sorted(((i, items[i]) for i in ids), key=lambda pair: pair[1]["x"])
+        sort_key = "y" if axis == "y" else "x"
+        entries = sorted(((i, items[i]) for i in ids), key=lambda pair: pair[1][sort_key])
         widths = [e["width"] for _, e in entries]
         heights = [e["height"] for _, e in entries]
         ys = [e["y"] for _, e in entries]
         xs = [e["x"] for _, e in entries]
-        pitches = [xs[i + 1] - xs[i] for i in range(len(xs) - 1)]
+        coords = ys if axis == "y" else xs
+        cross = xs if axis == "y" else ys
+        pitches = [coords[i + 1] - coords[i] for i in range(len(coords) - 1)]
 
-        left_margin = xs[0]
-        right_margin = canvas_w - (xs[-1] + entries[-1][1]["width"])
+        if axis == "y":
+            start_margin = ys[0]
+            end_margin = canvas_h - (ys[-1] + entries[-1][1]["height"])
+            margin_keys = ("top_margin", "bottom_margin")
+        else:
+            start_margin = xs[0]
+            end_margin = canvas_w - (xs[-1] + entries[-1][1]["width"])
+            margin_keys = ("left_margin", "right_margin")
         width_delta = max(widths) - min(widths)
         height_delta = max(heights) - min(heights)
-        y_delta = max(ys) - min(ys)
+        cross_delta = max(cross) - min(cross)
         pitch_delta = (max(pitches) - min(pitches)) if len(pitches) >= 2 else 0.0
-        margin_delta = abs(left_margin - right_margin)
+        margin_delta = abs(start_margin - end_margin)
 
         anomalies: list[str] = []
         if width_delta > max_delta:
             anomalies.append(f"width_delta={width_delta:.2f} > {max_delta}")
         if height_delta > max_delta:
             anomalies.append(f"height_delta={height_delta:.2f} > {max_delta}")
-        if y_delta > max_delta:
-            anomalies.append(f"y_delta={y_delta:.2f} > {max_delta}")
+        cross_name = "x_delta" if axis == "y" else "y_delta"
+        if cross_delta > max_delta:
+            anomalies.append(f"{cross_name}={cross_delta:.2f} > {max_delta}")
         if pitch_delta > max_delta:
             anomalies.append(f"pitch_delta={pitch_delta:.2f} > {max_delta}")
         if not getattr(args, "ignore_margin_symmetry", False) and margin_delta > max_delta:
@@ -544,17 +574,18 @@ def cmd_check_symmetry(args: argparse.Namespace) -> tuple[dict[str, Any], bool]:
         all_passed = all_passed and passed
         reports.append(
             {
+                "axis": axis,
                 "ids": [i for i, _ in entries],
                 "widths": widths,
                 "heights": heights,
                 "pitches": pitches,
-                "left_margin": round(left_margin, 2),
-                "right_margin": round(right_margin, 2),
+                margin_keys[0]: round(start_margin, 2),
+                margin_keys[1]: round(end_margin, 2),
                 "ignore_margin_symmetry": bool(getattr(args, "ignore_margin_symmetry", False)),
                 "deltas": {
                     "width": round(width_delta, 2),
                     "height": round(height_delta, 2),
-                    "y": round(y_delta, 2),
+                    ("x" if axis == "y" else "y"): round(cross_delta, 2),
                     "pitch": round(pitch_delta, 2),
                     "margin": round(margin_delta, 2),
                 },
@@ -564,7 +595,7 @@ def cmd_check_symmetry(args: argparse.Namespace) -> tuple[dict[str, Any], bool]:
             }
         )
 
-    return {"passed": all_passed, "canvas_width": canvas_w, "groups": reports}, all_passed
+    return {"passed": all_passed, "axis": axis, "canvas_width": canvas_w, "canvas_height": canvas_h, "groups": reports}, all_passed
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -587,6 +618,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
     p_mb = sub.add_parser("match-bg", help="Alpha-masked match of a prop layer onto pure_bg.")
     p_mb.add_argument("--pure-bg", type=Path, required=True)
+    p_mb.add_argument("--orig", type=Path, default=None, help="Optional reference page image for aspect-matched pure_bg resizing")
     p_mb.add_argument("--layer", type=Path, required=True)
     p_mb.add_argument("--roi", default=None, help="Optional x,y,w,h search ROI")
     p_mb.add_argument("--scale-range", default="0.5,1.5", help="min,max scale")
@@ -594,6 +626,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p_sym = sub.add_parser("check-symmetry", help="Check arrayed element symmetry in layout.json.")
     p_sym.add_argument("--layout", type=Path, required=True)
     p_sym.add_argument("--groups", required=True, help='Comma-separated IDs (";" between groups)')
+    p_sym.add_argument("--axis", choices=["x", "y"], default="x", help="Layout axis for array check: x (horizontal row) or y (vertical stack)")
     p_sym.add_argument("--max-delta", type=float, default=2.0)
     p_sym.add_argument(
         "--ignore-margin-symmetry",

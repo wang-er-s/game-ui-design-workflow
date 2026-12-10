@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, TypeGuard
 
-from layout_review_server import confirmed_layout, layout_confirmed, layout_snapshot, project_file
+from layout_review_server import confirmed_layout, layout_confirmed, layout_snapshot, project_file, validate_layout
 
 try:
     import yaml
@@ -1222,6 +1222,24 @@ def validate(project: Path, strict: bool, delivery: bool = False) -> Report:
             atlas_id,
             report,
         )
+    # Validate existing layout JSONs even when export-contract.yaml is still draft.
+    layout_candidates: list[Path] = []
+    if (project / "layout.json").is_file():
+        layout_candidates.append(project / "layout.json")
+    if (project / "pages").is_dir():
+        layout_candidates.extend(sorted((project / "pages").glob("*/layout.json")))
+    seen_layouts: set[Path] = set()
+    for candidate in layout_candidates:
+        resolved = candidate.resolve()
+        if resolved in seen_layouts:
+            continue
+        seen_layouts.add(resolved)
+        try:
+            ldata = json.loads(candidate.read_text(encoding="utf-8"))
+            validate_layout(project, ldata, layout_dir=candidate.parent)
+        except (OSError, ValueError) as error:
+            rel_label = candidate.relative_to(project).as_posix()
+            report.error(f"{rel_label}: {error}")
     if delivery:
         validate_delivery(
             project, contracts["asset-manifest.yaml"], contracts.get("approvals.yaml", {}),

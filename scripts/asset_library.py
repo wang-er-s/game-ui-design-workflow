@@ -131,6 +131,10 @@ def check_shared_reviews(project: Path, assets: list[dict[str, Any]]) -> None:
             asset.get('mode') == 'direct-layer-split' or project_direct_split
         ):
             continue
+        batch_key = asset.get('batch_id') or origin
+        if (asset.get('mode') == 'direct-layer-split' or project_direct_split) and batch_key not in batches and batches:
+            batch_key = next(reversed(list(batches.keys())))
+        origin = batch_key
         if origin not in passed:
             record = batches.get(origin)
             if not record or not str(record.get('quote') or '').strip() or not record.get('recorded_at'):
@@ -200,7 +204,8 @@ def build_library_from_shared_dir(
     seen_keys: set[str] = set()
     for png in png_files:
         meta = manifest_index.get(png.stem, {})
-        component_id = str(meta.get("component_id") or meta.get("id") or png.stem)
+        raw_component_id = str(meta.get("component_id") or meta.get("id") or png.stem.replace("-", "_"))
+        component_id = raw_component_id.replace("-", "_") if not ID_PATTERN.fullmatch(raw_component_id) and "-" in raw_component_id else raw_component_id
         state = meta.get("state")
         key = reference_key({"component_id": component_id, **({"state": state} if state else {})})
         if key in seen_keys:
@@ -216,14 +221,14 @@ def build_library_from_shared_dir(
             "component_id": component_id,
             "state": state,
             "name": str(meta.get("id") or png.stem),
-            "origin": str(meta.get("donor_page") or "shared-layers"),
+            "origin": str(meta.get("batch_id") or meta.get("donor_page") or "shared-layers"),
             "mode": "direct-layer-split",
             "path": Path(os.path.relpath(png, output_dir)).as_posix(),
             "dimensions": dimensions,
             "sha256": hashlib.sha256(png.read_bytes()).hexdigest(),
             "shared": True,
         }
-        for extra_key in ("category", "donor_page", "used_in_pages", "slice_type"):
+        for extra_key in ("category", "donor_page", "batch_id", "used_in_pages", "slice_type"):
             if meta.get(extra_key) is not None:
                 asset[extra_key] = meta[extra_key]
         assets.append({k: v for k, v in asset.items() if v is not None})

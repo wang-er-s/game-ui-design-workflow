@@ -575,5 +575,74 @@ class AssetLibraryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'missing user shared-assets approval'):
                 check_shared_reviews(project, raw['assets'])
 
+            # Optional shared-review manifest + candidate SHA256 verification works cleanly in direct-layer-split mode too.
+            from shared_resource_review import load_batch  # noqa: E402
+            digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+            ref_png = shared_dir / 'shared_icon_coin.png'
+            btn_png = shared_dir / 'shared_btn_green.png'
+            for item in raw['assets']:
+                item['batch_id'] = 'batch-v1'
+            btn_meta = next(a for a in raw['assets'] if a['name'] == 'shared_btn_green')
+            coin_meta = next(a for a in raw['assets'] if a['name'] == 'shared_icon_coin')
+            batch_file = project / 'shared-review.json'
+            batch_file.write_text(json.dumps({
+                'project_id': project.name,
+                'items': [
+                    {
+                        'id': 'b1', 'index': 1, 'resource_id': 'shared_btn_green', 'name': 'shared_btn_green',
+                        'component_id': btn_meta.get('component_id'), 'state': btn_meta.get('state'),
+                        'reference': {'path': ref_png.relative_to(project).as_posix(), 'sha256': digest(ref_png), 'size': list(Image.open(ref_png).size)},
+                        'candidate': {'path': btn_png.relative_to(project).as_posix(), 'sha256': digest(btn_png), 'size': list(Image.open(btn_png).size)},
+                    },
+                    {
+                        'id': 'b2', 'index': 2, 'resource_id': 'shared_icon_coin', 'name': 'shared_icon_coin',
+                        'component_id': coin_meta.get('component_id'), 'state': coin_meta.get('state'),
+                        'reference': {'path': ref_png.relative_to(project).as_posix(), 'sha256': digest(ref_png), 'size': list(Image.open(ref_png).size)},
+                        'candidate': {'path': ref_png.relative_to(project).as_posix(), 'sha256': digest(ref_png), 'size': list(Image.open(ref_png).size)},
+                    },
+                ],
+            }))
+            batch_obj = load_batch(batch_file, project / 'shared-review.html', project)
+            result_obj = {
+                'type': 'shared-resource-human-review', 'submitted_at': '2026-12-10T00:00:00Z',
+                'batch_id': batch_obj['batch_id'], 'project_id': project.name,
+                'items': [
+                    {
+                        'id': it['id'], 'index': it['index'], 'name': it.get('name'),
+                        'resource_id': it['resource_id'], 'status': 'pass',
+                        'reference': {'sha256': it['reference']['sha256']},
+                        'candidate': {'sha256': it['candidate']['sha256']},
+                    }
+                    for it in batch_obj['items']
+                ],
+            }
+            (project / 'shared-review-result.json').write_text(json.dumps(result_obj))
+            contracts_dir = project / 'contracts'
+            contracts_dir.mkdir(exist_ok=True)
+            (contracts_dir / 'approvals.yaml').write_text(yaml.safe_dump({
+                'schema_version': 1, 'project_id': project.name,
+                'approvals': [{'gate': 'shared-assets', 'target': 'batch-v1', 'quote': '一致', 'recorded_at': '2026-12-10',
+                               'review_manifest': 'shared-review.json', 'review_result': 'shared-review-result.json'}],
+            }, allow_unicode=True))
+            check_shared_reviews(project, raw['assets'])
+            result_obj['items'][0]['candidate']['sha256'] = '0' * 64
+            (project / 'shared-review-result.json').write_text(json.dumps(result_obj))
+            with self.assertRaisesRegex(ValueError, 'mismatched shared review item'):
+                check_shared_reviews(project, raw['assets'])
+
+    def test_from_shared_dir_normalizes_hyphenated_filenames_without_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            shared = Path(tmp) / 'shared'
+            shared.mkdir()
+            Image.new('RGBA', BUTTON, 'cyan').save(shared / 'shared-btn-close.png')
+            out_lib = Path(tmp) / 'asset-library.json'
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / 'scripts' / 'asset_library.py'), 'build', '--from-shared-dir', str(shared), '--output', str(out_lib)],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            lib = load_library(out_lib)
+            self.assertIn('shared_btn_close', lib)
+
 if __name__ == '__main__':
     unittest.main()

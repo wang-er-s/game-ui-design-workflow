@@ -1054,6 +1054,116 @@ class RebuildAndVerifyTests(unittest.TestCase):
             self.assertIn("rgba(0,0,0,0.45)", html)
             assert_inline_js_valid(self, html)
 
+    def test_nine_slice_upscale_cap_texts_zindex_overview_report_and_template_xss_null_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. _resize_nine_slice 2D upscale must NOT stretch 20x20 corners to 40x40 when border_scale=0.
+            src = Image.new("RGBA", (100, 60), (20, 120, 220, 255))
+            # Paint pure red inside top-left 20x20 corner and green in center.
+            for py in range(20):
+                for px in range(20):
+                    src.putpixel((px, py), (255, 0, 0, 255))
+            for py in range(20, 40):
+                for px in range(20, 80):
+                    src.putpixel((px, py), (0, 220, 0, 255))
+            stretched = rv._resize_nine_slice(src, 200, 120, {"type": "9-slice", "margins": [20, 20, 20, 20]})
+            self.assertEqual(stretched.size, (200, 120))
+            # At x=25, y=10 (beyond 20px top-left corner), stretched top-center edge should NOT be red corner.
+            self.assertEqual(stretched.getpixel((25, 10))[:3], (20, 120, 220))
+
+            # 2. Multi-page build_overview: preserves @state, prefers page layers_1to1, writes verification_report.json.
+            page_dir = root / "pages" / "home"
+            (page_dir / "layers").mkdir(parents=True)
+            (page_dir / "layers_1to1").mkdir(parents=True)
+            (root / "assets" / "shared" / "layers").mkdir(parents=True)
+            Image.new("RGBA", (80, 40), (10, 200, 80, 255)).save(root / "assets" / "shared" / "layers" / "shared_btn.png")
+            # Put green panel in layers/ for rebuild_and_verify so BEHIND (z=5) is occluded by opaque green panel (z=10).
+            Image.new("RGBA", (60, 60), (0, 200, 20, 255)).save(page_dir / "layers" / "panel.png")
+            page_layout = {
+                "schema_version": 3,
+                "screen_id": "home",
+                "canvas": {"width": 120, "height": 120},
+                "coordinateOrigin": "top-left",
+                "layers": [
+                    {
+                        "zIndex": 1, "id": "b_norm", "file": "layers_1to1/b_norm.png",
+                        "shared_ref": "shared_btn@normal", "x": 10, "y": 10, "width": 40, "height": 20,
+                    },
+                    {
+                        "zIndex": 2, "id": "b_dis", "file": "layers_1to1/b_dis.png",
+                        "shared_ref": "shared_btn@disabled", "x": 10, "y": 40, "width": 40, "height": 20,
+                    },
+                    {
+                        "zIndex": 10, "id": "panel", "file": "layers_1to1/panel.png",
+                        "x": 20, "y": 60, "width": 60, "height": 60,
+                        "slice": {"type": "9-slice", "margins": [10, 10, 10, 10]},
+                    },
+                ],
+                "texts": [
+                    {"text": "BEHIND", "x": 30, "y": 70, "fontSize": 24, "color": "#FF0000", "zIndex": 5},
+                ],
+            }
+            page_layout_path = page_dir / "layout.json"
+            page_layout_path.write_text(json.dumps(page_layout), encoding="utf-8")
+            (root / "layout.json").write_text(json.dumps({
+                "schema_version": 3,
+                "pages": [{"page_id": "home", "layout_path": "pages/home/layout.json"}],
+            }), encoding="utf-8")
+            (root / "contracts").mkdir()
+            (root / "contracts" / "asset-library.json").write_text(json.dumps({
+                "schema_version": 1,
+                "assets": [
+                    {"component_id": "shared_btn", "state": "normal", "path": "assets/shared/layers/shared_btn.png", "dimensions": [80, 40]},
+                    {"component_id": "shared_btn", "state": "disabled", "path": "assets/shared/layers/shared_btn.png", "dimensions": [80, 40]},
+                ],
+            }), encoding="utf-8")
+
+            # Verify Pillow texts[].zIndex interleaving on page rebuild: BEHIND (zIndex=5) must stay occluded by opaque green panel (zIndex=10).
+            Image.new("RGBA", (40, 20), (10, 200, 80, 255)).save(page_dir / "layers_1to1" / "b_norm.png")
+            Image.new("RGBA", (40, 20), (10, 200, 80, 255)).save(page_dir / "layers_1to1" / "b_dis.png")
+            rv.rebuild_and_verify(page_layout_path, page_dir / "layers", page_dir / "layers_1to1", page_dir / "verification", project=root)
+            with Image.open(page_dir / "verification" / "rebuilt_with_text.png") as rwt:
+                center_rgb = rwt.convert("RGB").getpixel((45, 85))
+                self.assertEqual(center_rgb, (0, 200, 20))
+            preview_html = (page_dir / "verification" / "rebuilt_preview.html").read_text(encoding="utf-8")
+            self.assertIn("escHtml(", preview_html)
+            self.assertIn("sanitizeCssColor(", preview_html)
+            self.assertIn("isolation:isolate", preview_html)
+            assert_inline_js_valid(self, preview_html)
+
+            # Put red in layers/ AFTER rebuild_and_verify so build_overview proves layers_1to1/ green takes priority over hires layers/.
+            Image.new("RGBA", (60, 60), (255, 0, 0, 255)).save(page_dir / "layers" / "panel.png")
+            ov_html = root / "verification" / "all_pages_overview.html"
+            ov_report = rv.build_overview(
+                root / "layout.json",
+                ov_html,
+                project=root,
+                shared_library=root / "contracts" / "asset-library.json",
+            )
+            self.assertIn("layout_sha256", ov_report)
+            self.assertIn("images_sha256", ov_report)
+            self.assertTrue((root / "verification" / "verification_report.json").is_file())
+            ov_text = ov_html.read_text(encoding="utf-8")
+            self.assertIn("shared_btn@normal", ov_text)
+            self.assertIn("shared_btn@disabled", ov_text)
+            assert_inline_js_valid(self, ov_text)
+
+            # 3. Raw templates with unreplaced null JSON placeholders must not crash when parsed/run under Node.
+            node = shutil.which("node")
+            if node:
+                for tmpl_name in ("rebuilt_preview.html", "all_pages_overview.html"):
+                    raw_html = (ROOT / "templates" / "verification" / tmpl_name).read_text(encoding="utf-8")
+                    assert_inline_js_valid(self, raw_html)
+                    m = re.search(r"<script>([\s\S]*?)</script>", raw_html)
+                    assert m is not None
+                    stub = (
+                        "const el = () => ({style:{},classList:{toggle(){},add(){},remove(){}},addEventListener(){},appendChild(){},insertBefore(){},removeAttribute(){},setAttribute(){},querySelectorAll(){return [];},value:'',innerHTML:''});"
+                        "global.document={getElementById:el,createElement:el,querySelectorAll:()=>[]};"
+                        "global.window={addEventListener(){}};\n" + m.group(1)
+                    )
+                    res = subprocess.run([node, "-e", stub], capture_output=True, text=True, timeout=15, check=False)
+                    self.assertEqual(res.returncode, 0, f"{tmpl_name} null-guard failed: {res.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Game UI Component",
   "type": "object",
-  "required": ["id", "category", "target_size", "states", "slice"],
+  "required": ["id", "category", "transparent_background", "target_size", "states", "slice"],
   "properties": {
     "id": {
       "type": "string",
@@ -61,20 +61,20 @@
       "type": "integer",
       "minimum": 0
     },
+    "transparent_background": {
+      "type": "boolean"
+    },
     "z_index": {
-      "type": "integer",
-      "minimum": 0
+      "type": "integer"
     },
     "matte_mode": {
       "enum": ["native-alpha", "chroma-key", "opaque"]
     },
     "hires_path": {
-      "type": "string",
-      "minLength": 1
+      "type": "string"
     },
     "scaled_1to1_path": {
-      "type": "string",
-      "minLength": 1
+      "type": "string"
     }
   }
 }
