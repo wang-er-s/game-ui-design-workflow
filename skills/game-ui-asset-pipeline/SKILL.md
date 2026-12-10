@@ -1,93 +1,74 @@
 ---
 name: game-ui-asset-pipeline
-description: Packs semantically named transparent game UI PNG files into an atlas, preserves component states and reviewed 9-slice metadata, and exports deterministic JSON handoff manifests for Godot, Unity, Cocos, or generic consumers. Use after sprite-sheet splitting when users ask for atlas packing, nine-patch metadata, engine delivery, Unity sprites, Godot regions, Cocos frames, or a Game UI Factory production handoff.
+description: Exports deterministic engine JSON handoff manifests for Unity, Cocos, Godot, or generic consumers directly from layout.json and transparent PNG layers, with optional 9-slice metadata and optional sprite atlas packing. Use when users explicitly request 9-slice configuration, engine JSON export, or atlas packing.
 ---
 
-# 游戏 UI Atlas 与引擎交付
+# 游戏 UI 9-Slice、Atlas 与引擎交付（按需）
 
-把已经批准的语义 PNG 转换成 Atlas 与引擎 JSON。此技能不执行像素识别，不自动猜测语义，也不声称生成原生引擎工程文件。
+将已验收的透明图层 PNG（`layers_1to1/` 或 `layers/`）与 `layout.json` 转换为确定性的引擎 JSON 交付清单，并按需打包 Atlas。本技能不执行像素识别，也不声称生成原生引擎工程文件（`.tscn` / `.tres` / `.meta` / `.prefab`）。
 
 ## 前置条件
 
-- `sprite-contract.yaml` 状态为 `approved`
-- 所有 PNG 使用语义名称
-- 每个 item 关联 `component_id`、`state` 和 `slice`
-- `review.text_free: true`
-- 9-slice margins 已人工预览
-- 最终 PNG 和 `layout.json` 已纳入用户的同次交付验收，路径与布局／图片摘要匹配当前文件；旧网页确认仍兼容
+满足以下任一已验收输入即可，**不再强制要求旧版 `sprite-contract.yaml` 或 `layout_review_server.py` 网页点击**：
 
-## 切图方式
+- **直接拆图层交付（默认）**：已生成 `layers/`、`layers_1to1/`、`layout.json`（`schema_version: 3`）及 `verification/verification_report.json`，且用户已完成最终交付验收（`contracts/approvals.yaml` 含匹配当前 `layout_sha256`、`images_sha256` 的 `source: user` `delivery` 记录）。
+- **旧版/交互布局交付（兼容）**：已完成 `sprite-contract.yaml`（`approved`）与 `layout.json`（`schema_version: 2`）及匹配的用户交付验收或旧网页确认。
 
-- `9-slice`：按钮、面板、弹窗、进度条
-- `full`：卡片、角色、徽章、背景
-- `1:1`：图标、货币
-- `tile`：可重复纹理
+## 9-Slice 切图元数据（可选）
 
-9-slice margins 格式：
+可拉伸底板（按钮、面板、弹窗、进度条、资源条胶囊）在引擎中建议开启九宫格，只需保留单张高清底图即可多尺寸复用：
 
-```yaml
-slice:
-  type: 9-slice
-  margins: [left, right, top, bottom]
+- `9-slice`：按钮、面板、弹窗、进度条；`margins` 在 `layout.json` 与契约中统一使用 `[left, right, top, bottom]`（源 PNG 像素，满足 `left + right < width`、`top + bottom < height`）。
+- `full`：卡片、角色、徽章、背景。
+- `1:1`：图标、货币。
+- `tile`：可重复纹理。
+
+如需可视化拖拽 9-slice 切线或调整 GameObject 父子层级与九点锚点，可按需启动 `scripts/layout_review_server.py specs/<project-id>`（见 [layout-review.md](../game-ui-component-breakdown/references/layout-review.md)）。
+
+## 坐标系换算约定（Unity UGUI / Cocos Creator）
+
+SOP `layout.json`（`schema_version: 3`）默认以**画布左上角为 `(0, 0)`、Y 轴向下**（宽 $W$，高 $H$）。导入中心锚点、Y 轴向上的引擎（Unity UGUI / Cocos Creator）时：
+
+```text
+anchoredX = centerX - W / 2 = (x + width / 2) - W / 2
+anchoredY = H / 2 - centerY = H / 2 - (y + height / 2)
+sizeDelta = (width, height)
 ```
 
-## 素材拼接（引擎 JSON 前必做）
+- Unity 9-slice `border` 顺序为 `[left, bottom, right, top]`（导出器自动从 `[left, right, top, bottom]` 转换）。
+- v2 Hierarchy `layout.json` 中带九点锚点 `anchor: [ax, ay]` 的节点，导入 Unity 时为 `anchorMin = anchorMax = pivot = [ax, 1 - ay]`、`anchoredPosition = [posX, -posY]`、`sizeDelta = [width, height]`。
 
-最终拆分后先执行[素材拼接审核](../game-ui-component-breakdown/references/layout-review.md)。agent 生成 v2 layout-draft.json，包含语义命名的空组／图片／文字 Hierarchy、父级与九点锚点、公共 resources 和共享九宫格设置，以及原图 source。运行 `python3 scripts/layout_review_server.py specs/<project-id>`，用户可调整层级、名称、Transform、文字及公共资源切片。保存后保留本次展示版本的路径、布局及图片摘要；用户明确交付验收后，将原话和这份快照写入 delivery，导出复用同次验收，无需再点“确认布局”。已有 layout.json 优先恢复，不覆盖人工调整。
+## 导出引擎 JSON（推荐独立 PNG 模式）
 
-## Atlas
-
-读取 `contracts/atlas-contract.yaml`，执行：
-
-```bash
-python3 scripts/build_sprite_atlas.py specs/<project-id> --force
-```
-
-内置打包器：
-
-- 使用透明 PNG
-- 不旋转素材
-- 可补齐到 2 的幂尺寸
-- 保存 region、pivot、state、component ID 和 slice
-- 生成 Atlas PNG 与 JSON
-- 更新 atlas contract 为 `packed`
-
-打包完成后人工检查，再将状态改为 `approved`。
-
-## 引擎 JSON
-
-读取 `contracts/export-contract.yaml`，执行：
+默认无需打包 Atlas：在 `contracts/export-contract.yaml` 中设置 `source_atlas_id: null`，指定目标引擎（`unity` / `cocos` / `godot` / `generic`）与 `layout_path: layout.json`，然后执行：
 
 ```bash
 python3 scripts/export_engine_manifest.py specs/<project-id> --force
 ```
 
-导出器读取 layout_path（默认 layout.json），缺少匹配的用户交付验收或旧网页确认、图片变化或布局缺失时拒绝导出。delivery 必须来自 user，并与当前布局路径、布局及图片摘要一致；测试记录不算用户验收。每种引擎 JSON 保留完整 layout：节点名称、父子关系、锚点偏移与尺寸、文字、公共资源及九宫格设置。与 Atlas source_path 匹配的资源以已验收布局中的切片覆盖引擎边距参数，改回 full 则清零；Atlas 文件及 region 不改写。Unity border 使用 [left,bottom,right,top]，layout margins 保持 [left,right,top,bottom]。独立 PNG 随包交付；导入器按 v2 坐标约定创建层级并转换锚点。--force 不跳过验收。
+- 导出器会校验用户 `delivery` 验收记录与当前 `layout.json` 及图片哈希一致；缺少匹配用户验收或文件变动时拒绝导出（`--force` 不跳过验收检查，`source: test` 不放行）。
+- 支持的清单格式：
+  - **Unity JSON**：单图 `spriteMode: Single`（或 Atlas `Multiple`）、rect、pivot、border、pixelsPerUnit，及完整 `layout`（含换算后的 `anchoredX` / `anchoredY` / `sizeDelta` 与 `texts`）。
+  - **Cocos JSON**：frame rect、original size、cap insets 与 `layout`。
+  - **Godot JSON**：texture、region、patch margins 与 `layout`。
+  - **Generic JSON**：图层、文字与元数据清单。
 
-支持：
+## 可选：打包 Sprite Atlas
 
-- Godot JSON：texture、region、patch margins
-- Unity JSON：Sprite Multiple rect、pivot、border、pixels per unit
-- Cocos JSON：frame rect、original size、cap insets
-- Generic JSON：Atlas 与 sprite metadata
+仅当用户明确要求将独立透明 PNG 合并成图集（Atlas）时执行：
 
-这些文件是确定性交付清单。原生 `.tres`、`.tscn`、Unity SpriteAtlas 和 Cocos 工程导入器不在内置实现范围内。
+1. 配置 `contracts/atlas-contract.yaml`（不旋转、透明 PNG、可选 2 的幂尺寸与 padding）。
+2. 运行打包并人工检查无重叠、无裁断、无透明污染：
 
-Unity 也支持独立 PNG：在 export contract 显式设置 `source_atlas_id: null`，targets 仅列 Unity。导出仍验证同次布局与图片验收，省略 Atlas 读取与 Atlas 字段；`spriteMode: Single`，每条 sprites 包含资源 ID 对应的 name、相对项目目录的 texture、整张 PNG rect、pivot、border 与 pixelsPerUnit。布局 resources 通过 ID 关联 sprites，九宫格边距仍转换为 Unity 顺序。此模式无需 Atlas 人工验收及下面的 Atlas 完成条件。
+```bash
+python3 scripts/build_sprite_atlas.py specs/<project-id> --force
+```
 
-## 人工验收
-
-- Atlas 无重叠、裁断和透明污染
-- region 与源 PNG 尺寸一致
-- 9-slice 留有可拉伸中心
-- 所有语义名称唯一
-- 引擎 JSON 引用同一 Atlas
-- 禁止把 native project files 标记为已生成
+3. 人工确认无误后将 `atlas-contract.yaml` 状态设为 `approved`，再在 `export-contract.yaml` 指向该 `source_atlas_id` 并重新运行 `export_engine_manifest.py`。
 
 ## 完成定义
 
-- 使用 Atlas 时，`atlas-contract.yaml` 状态为 `approved` 且 Atlas PNG 与 JSON 存在
-- `export-contract.yaml` 状态为 `approved`
-- 每个目标引擎 JSON 存在并可解析
-- 引擎 JSON 的 layout 与确认文件一致，层级名称、空组、文字、锚点和共享九宫格无遗漏；对应 Atlas 资源边距已使用网页设置
-- 项目严格校验通过
+- 使用 Atlas 时：`atlas-contract.yaml` 为 `approved`，且 Atlas PNG 与 JSON 存在并通过人工检查
+- `export-contract.yaml` 为 `approved`，目标引擎 JSON 存在且可解析
+- 引擎 JSON 的图层、文字、9-slice 边距与验收版 `layout.json` 一致，独立 PNG 随包交付
+- 不得宣称已生成原生引擎工程文件；`python3 scripts/validate_project.py specs/<project-id> --strict --delivery` 无错误

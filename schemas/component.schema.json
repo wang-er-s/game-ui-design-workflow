@@ -56,6 +56,25 @@
           "items": false
         }
       }
+    },
+    "layer_index": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "z_index": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "matte_mode": {
+      "enum": ["native-alpha", "chroma-key", "opaque"]
+    },
+    "hires_path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scaled_1to1_path": {
+      "type": "string",
+      "minLength": 1
     }
   }
 }

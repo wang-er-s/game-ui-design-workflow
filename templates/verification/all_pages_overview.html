@@ -1,0 +1,1406 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>__TITLE__</title>
+<style>
+  :root {
+    --bg: #0d1118;
+    --panel: #151b26;
+    --panel-2: #1c2434;
+    --border: #2a354b;
+    --text: #e8ecf4;
+    --muted: #93a3bd;
+    --cyan: #38bdf8;
+    --amber: #f59e0b;
+    --amber-bg: rgba(245, 158, 11, 0.16);
+    --green: #4ade80;
+    --inv-scale: 1;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header.app-header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    z-index: 30;
+  }
+  .header-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .header-left h1 { margin: 0; font-size: 16px; font-weight: 700; }
+  .stats-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .pill b { color: var(--cyan); }
+  .pill.amber b { color: var(--amber); }
+  .pill.green b { color: var(--green); }
+  .top-tabs {
+    display: inline-flex;
+    background: #0f141e;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 3px;
+    gap: 4px;
+  }
+  .top-tab {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    padding: 6px 14px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .top-tab:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+  .top-tab.active { background: #2563eb; color: #fff; }
+  .seg-group {
+    display: inline-flex;
+    background: #0f141e;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid #394763;
+    border-radius: 6px;
+    padding: 4px 10px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  button:hover:not(:disabled) { background: #27334a; border-color: #4f6287; }
+  button:disabled { opacity: 0.42; cursor: not-allowed; }
+  button.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
+  .seg-group button {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 4px 10px;
+    border-radius: 5px;
+  }
+  .seg-group button:hover:not(:disabled) { color: var(--text); background: rgba(255,255,255,0.06); }
+  .seg-group button.active { background: #2563eb; color: #fff; }
+  .tab-panel { flex: 1; min-height: 0; display: none; overflow: hidden; }
+  .tab-panel.active { display: flex; }
+
+  /* Tab 1: 3-column live page viewer */
+  .pages-sidebar {
+    width: 274px;
+    flex-shrink: 0;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .side-box { padding: 10px 10px 8px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 7px; }
+  .search-input, select {
+    background: #0f141e;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 9px;
+    font-size: 12px;
+    outline: none;
+  }
+  .search-input:focus, select:focus { border-color: var(--cyan); }
+  .page-list { flex: 1; overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+  .page-card {
+    background: #18202f;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .page-card:hover { border-color: #4f678f; background: #1e283b; }
+  .page-card.active { border-color: var(--cyan); background: rgba(56, 189, 248, 0.12); }
+  .page-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .page-card-title { font-weight: 700; font-size: 13px; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: #1e3a5f;
+    color: #7dd3fc;
+    font-family: monospace;
+    white-space: nowrap;
+  }
+  .badge.zero { background: #14532d; color: #86efac; }
+  .badge.amber { background: var(--amber-bg); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+  .page-card-meta { font-size: 11px; color: var(--muted); font-family: monospace; display: flex; justify-content: space-between; gap: 6px; }
+  .page-card-links { display: flex; gap: 6px; flex-wrap: wrap; }
+  .mini-link {
+    text-decoration: none;
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: #232f44;
+    color: #cbd5e1;
+    border: 1px solid #334361;
+  }
+  .mini-link:hover { border-color: var(--cyan); color: #fff; }
+
+  .center-pane {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .center-toolbar {
+    background: #121722;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .center-subbar {
+    background: #10151f;
+    border-bottom: 1px solid var(--border);
+    padding: 6px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .mode-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mode-bar.hidden { display: none; }
+  .slider-val { min-width: 38px; text-align: right; font-family: monospace; color: var(--cyan); }
+  input[type="range"] { accent-color: var(--cyan); cursor: pointer; }
+  .focus-banner {
+    background: rgba(245, 158, 11, 0.14);
+    border-bottom: 1px solid rgba(245, 158, 11, 0.45);
+    color: #fde68a;
+    padding: 6px 14px;
+    font-size: 12px;
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .focus-banner.visible { display: flex; }
+
+  .viewport {
+    flex: 1;
+    overflow: auto;
+    padding: 14px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  .stages-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 16px;
+    margin: auto;
+  }
+  .stage-panel { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .stage-panel.hidden { display: none; }
+  .stage-caption {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: #cbd5e1;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 10px;
+  }
+  .stage-caption .sub { color: var(--muted); font-family: monospace; font-size: 11px; }
+  .stage-slot {
+    position: relative;
+    box-shadow: 0 12px 42px rgba(0, 0, 0, 0.55);
+    border: 1px solid #32405a;
+    border-radius: 4px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; }
+  .bg-checker {
+    background-image: linear-gradient(45deg, #2a2f3a 25%, transparent 25%),
+      linear-gradient(-45deg, #2a2f3a 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #2a2f3a 75%),
+      linear-gradient(-45deg, transparent 75%, #2a2f3a 75%);
+    background-size: 24px 24px;
+    background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+    background-color: #1e222b;
+  }
+  .bg-light { background: #f8fafc; }
+  .bg-dark { background: #0f1117; }
+  .layer-img { position: absolute; pointer-events: auto; user-select: none; -webkit-user-drag: none; }
+  .orig-full-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+  .text-node { position: absolute; white-space: nowrap; pointer-events: none; font-weight: 700; }
+  .orig-overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9400; display: none; }
+  .curtain-orig { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9450; display: none; }
+  .shared-outlines-layer { position: absolute; inset: 0; pointer-events: none; z-index: 9600; display: none; }
+  .shared-outlines-layer.visible { display: block; }
+  .shared-outline-box {
+    position: absolute;
+    border: calc(2.2px * var(--inv-scale)) dashed #f59e0b;
+    background: rgba(245, 158, 11, 0.12);
+    pointer-events: none;
+  }
+  .shared-outline-box.focused {
+    border: calc(3px * var(--inv-scale)) solid #fbbf24;
+    background: rgba(251, 191, 36, 0.22);
+    box-shadow: 0 0 0 calc(2px * var(--inv-scale)) rgba(0,0,0,0.75);
+  }
+  .shared-outline-tag {
+    position: absolute;
+    left: 0;
+    top: 0;
+    background: rgba(217, 119, 6, 0.94);
+    color: #fff;
+    font-size: calc(10px * var(--inv-scale));
+    font-family: monospace;
+    padding: calc(1px * var(--inv-scale)) calc(4px * var(--inv-scale));
+    white-space: nowrap;
+    line-height: 1.25;
+  }
+  .sync-bbox {
+    position: absolute;
+    pointer-events: none;
+    z-index: 9700;
+    display: none;
+    border: calc(2.5px * var(--inv-scale)) solid #38bdf8;
+    background: rgba(56, 189, 248, 0.12);
+    box-shadow: 0 0 0 calc(1px * var(--inv-scale)) rgba(0, 0, 0, 0.75);
+  }
+  .sync-bbox.is-shared { border-color: #f59e0b; background: rgba(245, 158, 11, 0.14); }
+  .sync-bbox-label {
+    position: absolute;
+    left: 0;
+    top: calc(-22px * var(--inv-scale));
+    background: #0284c7;
+    color: #fff;
+    font-size: calc(11px * var(--inv-scale));
+    font-family: monospace;
+    padding: calc(2px * var(--inv-scale)) calc(6px * var(--inv-scale));
+    border-radius: calc(4px * var(--inv-scale));
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  }
+  .sync-bbox.is-shared .sync-bbox-label { background: #d97706; }
+  .sync-bbox.label-inside .sync-bbox-label { top: calc(2px * var(--inv-scale)); left: calc(2px * var(--inv-scale)); }
+  .curtain-ui { position: absolute; inset: 0; pointer-events: none; z-index: 50; display: none; }
+  .curtain-ui.visible { display: block; }
+  .curtain-divider {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    margin-left: -1.5px;
+    background: #38bdf8;
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.9);
+    pointer-events: auto;
+    cursor: ew-resize;
+  }
+  .curtain-handle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #0f172a;
+    border: 2px solid #38bdf8;
+    color: #e0f2fe;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 700;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+    user-select: none;
+  }
+  .curtain-badge {
+    position: absolute;
+    top: 10px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.82);
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    color: #f8fafc;
+    font-size: 11px;
+    font-weight: 600;
+    pointer-events: none;
+  }
+  .curtain-badge.left { left: 10px; }
+  .curtain-badge.right { right: 10px; }
+
+  /* Right sidebar: layers & inspector */
+  .layers-sidebar {
+    width: 336px;
+    flex-shrink: 0;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .layer-list { flex: 1; overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; }
+  .layer-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 7px;
+    border-radius: 7px;
+    font-size: 12px;
+    cursor: pointer;
+    border: 1px solid transparent;
+  }
+  .layer-item:hover, .layer-item.hovered { background: #202a3d; border-color: var(--cyan); }
+  .layer-item.selected { background: rgba(56, 189, 248, 0.16); border-color: var(--cyan); }
+  .layer-item.focused-shared { background: rgba(245, 158, 11, 0.18); border-color: var(--amber); }
+  .layer-item.hidden-layer { opacity: 0.45; }
+  .layer-thumb {
+    width: 24px;
+    height: 24px;
+    border-radius: 4px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #2e3a52;
+    overflow: hidden;
+    background-image: linear-gradient(45deg, #2a3040 25%, transparent 25%),
+      linear-gradient(-45deg, #2a3040 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #2a3040 75%),
+      linear-gradient(-45deg, transparent 75%, #2a3040 75%);
+    background-size: 8px 8px;
+    background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+    background-color: #1b202b;
+  }
+  .layer-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+  .layer-item .z { color: #7dd3fc; min-width: 26px; font-family: monospace; font-size: 11px; }
+  .layer-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layer-item .dim { color: var(--muted); font-family: monospace; font-size: 10.5px; flex-shrink: 0; }
+  .shared-tag {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--amber-bg);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    flex-shrink: 0;
+  }
+  .shared-tag.clickable { cursor: pointer; }
+  .shared-tag.clickable:hover { background: rgba(245, 158, 11, 0.32); }
+  .unique-tag {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(148, 163, 184, 0.14);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    flex-shrink: 0;
+  }
+  .inspector {
+    padding: 10px 12px;
+    border-top: 1px solid var(--border);
+    background: #101520;
+    font-size: 11.5px;
+    line-height: 1.55;
+    min-height: 152px;
+    max-height: 230px;
+    overflow-y: auto;
+  }
+  .insp-empty { color: var(--muted); padding: 10px 2px; }
+  .insp-top { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
+  .insp-thumb {
+    width: 48px;
+    height: 48px;
+    border-radius: 6px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    overflow: hidden;
+    background-image: linear-gradient(45deg, #2a3040 25%, transparent 25%),
+      linear-gradient(-45deg, #2a3040 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #2a3040 75%),
+      linear-gradient(-45deg, transparent 75%, #2a3040 75%);
+    background-size: 10px 10px;
+    background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+    background-color: #1b202b;
+  }
+  .insp-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .insp-title { font-weight: 700; font-size: 13px; color: #f8fafc; word-break: break-all; }
+  .insp-grid { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #cbd5e1; }
+  .insp-grid .k { color: #7dd3fc; }
+  .insp-path { color: #a5f3fc; word-break: break-all; }
+
+  /* Tab 2: Shared assets gallery */
+  .shared-tab-wrap { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .shared-toolbar {
+    background: #121722;
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .shared-scroll { flex: 1; overflow-y: auto; padding: 16px 20px 36px; }
+  .shared-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); gap: 14px; }
+  .shared-card {
+    background: #171e2c;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .shared-card.highlight-card { border-color: var(--amber); box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35); }
+  .checker-box {
+    height: 164px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    background-image: linear-gradient(45deg, #252b38 25%, transparent 25%),
+      linear-gradient(-45deg, #252b38 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #252b38 75%),
+      linear-gradient(-45deg, transparent 75%, #252b38 75%);
+    background-size: 20px 20px;
+    background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    background-color: #1a1f2b;
+  }
+  .checker-box img { max-width: 100%; max-height: 142px; object-fit: contain; }
+  .shared-card-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; font-size: 12px; }
+  .shared-card-name { font-weight: 700; font-size: 13px; color: #f8fafc; word-break: break-all; }
+  .shared-card-meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; color: var(--muted); font-family: monospace; font-size: 11px; }
+  .page-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+  .page-pill {
+    background: #1f2c44;
+    border: 1px solid #354c75;
+    color: #93c5fd;
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 11px;
+    cursor: pointer;
+    font-family: monospace;
+  }
+  .page-pill:hover { background: #2563eb; border-color: #60a5fa; color: #fff; }
+</style>
+</head>
+<body>
+<header class="app-header">
+  <div class="header-left">
+    <h1 id="overviewTitle">多页散图实时拼装验收台 (Offline)</h1>
+    <div class="stats-row" id="topStats"></div>
+  </div>
+  <div class="top-tabs" role="tablist">
+    <button class="top-tab active" data-tab="live" id="tabLive">页面实时拼装对比</button>
+    <button class="top-tab" data-tab="shared" id="tabShared">公共散图池</button>
+  </div>
+</header>
+
+<section class="tab-panel active" id="panel-live">
+  <aside class="pages-sidebar">
+    <div class="side-box">
+      <input id="pageSearch" class="search-input" type="search" placeholder="筛选页面 ID 或公共图名称..." />
+    </div>
+    <div class="page-list" id="pageList"></div>
+  </aside>
+
+  <div class="center-pane">
+    <div class="center-toolbar">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <strong id="activePageTitle" style="font-size:14px;"></strong>
+        <span class="pill" id="activePageStats"></span>
+        <a id="activePreviewLink" class="mini-link" target="_blank" rel="noopener">独立预览</a>
+        <a id="activeCompLink" class="mini-link" target="_blank" rel="noopener">静态三列图</a>
+      </div>
+      <div class="seg-group" id="modeSeg" role="tablist" aria-label="对比模式">
+        <button data-mode="side-by-side" id="btnModeSide">并排对比</button>
+        <button data-mode="overlay" id="btnModeOverlay">叠加对比</button>
+        <button data-mode="curtain" id="btnModeCurtain">卷帘对比</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div class="seg-group" id="zoomSeg">
+          <button data-zoom="fit" class="zoom-btn active">自适应</button>
+          <button data-zoom="0.5" class="zoom-btn">50%</button>
+          <button data-zoom="1" class="zoom-btn">100%</button>
+        </div>
+        <span class="pill" id="zoomLabel">100%</span>
+        <div class="seg-group" id="bgSeg">
+          <button data-bg="bg-checker" class="bg-btn active">棋盘格</button>
+          <button data-bg="bg-dark" class="bg-btn">深色</button>
+          <button data-bg="bg-light" class="bg-btn">浅色</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="center-subbar">
+      <div class="mode-bar" id="barSide">
+        <span style="color:var(--muted);">左：原图 (Original) &nbsp;|&nbsp; 右：按 layout.json 实时拼装导出散图 (layers_1to1/*.png) &nbsp;·&nbsp; 双画布同步高亮</span>
+      </div>
+      <div class="mode-bar hidden" id="barOverlay">
+        <span>原图叠加:</span>
+        <input id="origSlider" type="range" min="0" max="100" value="50" style="width:160px;" />
+        <span class="slider-val" id="origVal">50%</span>
+        <button id="btnOrig0">0%</button>
+        <button id="btnOrig50">50% 重影</button>
+        <button id="btnOrig100">100% 原图</button>
+      </div>
+      <div class="mode-bar hidden" id="barCurtain">
+        <span>卷帘位置:</span>
+        <input id="curtainSlider" type="range" min="0" max="100" value="50" style="width:160px;" />
+        <span class="slider-val" id="curtainVal">50%</span>
+        <button id="btnCurtain0">0% 拼装</button>
+        <button id="btnCurtain50">50%</button>
+        <button id="btnCurtain100">100% 原图</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button id="btnTexts" class="active">显示文字层</button>
+        <button id="btnSharedOutline">标亮公共图 (shared_ref)</button>
+      </div>
+    </div>
+
+    <div class="focus-banner" id="focusBanner">
+      <span id="focusBannerText"></span>
+      <button id="btnClearFocus">清除定位</button>
+    </div>
+
+    <div class="viewport" id="viewport">
+      <div class="stages-row" id="stagesRow">
+        <div class="stage-panel" id="origPanel">
+          <div class="stage-caption">
+            <span><b>原图 Original</b></span>
+            <span class="sub" id="origCaptionFile"></span>
+          </div>
+          <div class="stage-slot" id="origSlot">
+            <div class="stage bg-dark" id="origStage">
+              <img class="orig-full-img" id="origFullImg" alt="Original" />
+              <div class="shared-outlines-layer" id="origSharedOutlines"></div>
+              <div class="sync-bbox" id="origSyncBbox"><div class="sync-bbox-label" id="origSyncLabel"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stage-panel" id="rebuiltPanel">
+          <div class="stage-caption">
+            <span id="rebuiltCaptionTitle"><b>实时散图拼装 Live Loose PNGs</b></span>
+            <span class="sub" id="rebuiltCaptionSub"></span>
+          </div>
+          <div class="stage-slot" id="rebuiltSlot">
+            <div class="stage bg-checker" id="stage">
+              <div id="layersMount"></div>
+              <div id="textMount" style="position:absolute;inset:0;z-index:9000;pointer-events:none;"></div>
+              <img class="orig-overlay" id="origOverlayImg" alt="Original overlay" />
+              <img class="curtain-orig" id="curtainOrigImg" alt="Original curtain" />
+              <div class="shared-outlines-layer" id="rebuiltSharedOutlines"></div>
+              <div class="sync-bbox" id="rebuiltSyncBbox"><div class="sync-bbox-label" id="rebuiltSyncLabel"></div></div>
+            </div>
+            <div class="curtain-ui" id="curtainUi">
+              <span class="curtain-badge left">◀ 原图 Original</span>
+              <span class="curtain-badge right">散图拼装 Live ▶</span>
+              <div class="curtain-divider" id="curtainDivider" style="left:50%;">
+                <div class="curtain-handle" title="左右拖动对比">⇄</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <aside class="layers-sidebar">
+    <div class="side-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+        <strong style="font-size:13px;" id="rightLayersTitle">当前页散图图层</strong>
+        <div style="display:flex;gap:5px;">
+          <button id="btnAllOn">全显</button>
+          <button id="btnAllOff">全隐</button>
+        </div>
+      </div>
+      <input id="layerFilter" class="search-input" type="search" placeholder="筛选本页图层 ID / 散图路径 / shared_ref..." />
+    </div>
+    <div class="layer-list" id="layerList"></div>
+    <div class="inspector" id="inspector">
+      <div class="insp-empty">悬停或点击散图查看缩略图、路径、shared_ref 与 Unity / Cocos 坐标</div>
+    </div>
+  </aside>
+</section>
+
+<section class="tab-panel" id="panel-shared">
+  <div class="shared-tab-wrap">
+    <div class="shared-toolbar">
+      <input id="sharedSearch" class="search-input" type="search" placeholder="搜索公共散图 ID / 页面名 / 分类..." style="min-width:260px;" />
+      <select id="catFilter"><option value="">全部分类</option></select>
+      <select id="sliceFilter"><option value="">全部切图类型</option></select>
+      <select id="sharedSort">
+        <option value="instances">按复用次数降序</option>
+        <option value="pages">按引用页数降序</option>
+        <option value="name">按名称 A-Z</option>
+      </select>
+      <span class="pill" id="sharedCountLabel"></span>
+    </div>
+    <div class="shared-scroll">
+      <div class="shared-grid" id="sharedGrid"></div>
+    </div>
+  </div>
+</section>
+
+<script>
+const overviewData = /*__OVERVIEW_DATA_JSON__*/null;
+
+function escHtml(val) {
+  return String(val ?? "").replace(/[&<>"']/g, ch => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[ch]));
+}
+function normSharedRef(ref) {
+  if (!ref) return "";
+  let s = String(ref).trim();
+  if (s.toLowerCase().endsWith(".png")) s = s.slice(0, -4);
+  if (s.includes("@")) s = s.split("@")[0];
+  return s.split(/[\\/]/).pop();
+}
+
+const summary = overviewData.summary || {};
+const pages = overviewData.pages || [];
+const sharedAssets = overviewData.shared_assets || [];
+
+document.getElementById("overviewTitle").textContent =
+  `${summary.project_name || "UI Project"} — 多页散图实时拼装验收台`;
+document.getElementById("tabLive").textContent = `页面实时拼装对比 (${pages.length}页)`;
+document.getElementById("tabShared").textContent = `公共散图池 (${sharedAssets.length})`;
+
+const statsEl = document.getElementById("topStats");
+const statPills = [
+  { cls: "", html: `页面 <b>${pages.length}</b>` },
+  { cls: "amber", html: `公共散图 <b>${sharedAssets.length}</b>` },
+  { cls: "", html: `总图层实例 <b>${summary.total_layers ?? 0}</b>` },
+  { cls: "green", html: `公共复用率 <b>${summary.reuse_rate_pct ?? 0}%</b>` },
+];
+if (summary.avg_mae_with_text != null) {
+  statPills.push({ cls: "", html: `平均 MAE <b>${summary.avg_mae_with_text}</b>` });
+}
+for (const item of statPills) {
+  const sp = document.createElement("span");
+  sp.className = "pill" + (item.cls ? " " + item.cls : "");
+  sp.innerHTML = item.html;
+  statsEl.appendChild(sp);
+}
+
+// State
+let activeTab = "live";
+let activePageId = pages.length ? pages[0].page_id : null;
+let currentMode = "side-by-side";
+let zoomMode = "fit";
+let currentScale = 1;
+let overlayPct = 50;
+let curtainPct = 50;
+let showTexts = true;
+let showSharedOutlines = false;
+let currentBg = "bg-checker";
+let focusedSharedRef = null;
+
+let activeLayers = [];
+let activeW = 1080;
+let activeH = 1920;
+let activeOrigUrl = null;
+let imgById = new Map();
+let rowById = new Map();
+let cbById = new Map();
+let hoveredId = null;
+let selectedId = null;
+
+const viewport = document.getElementById("viewport");
+const stagesRow = document.getElementById("stagesRow");
+const origPanel = document.getElementById("origPanel");
+const origSlot = document.getElementById("origSlot");
+const origStage = document.getElementById("origStage");
+const origFullImg = document.getElementById("origFullImg");
+const origSharedOutlines = document.getElementById("origSharedOutlines");
+const origSyncBbox = document.getElementById("origSyncBbox");
+const origSyncLabel = document.getElementById("origSyncLabel");
+
+const rebuiltSlot = document.getElementById("rebuiltSlot");
+const stage = document.getElementById("stage");
+const layersMount = document.getElementById("layersMount");
+const textMount = document.getElementById("textMount");
+const origOverlayImg = document.getElementById("origOverlayImg");
+const curtainOrigImg = document.getElementById("curtainOrigImg");
+const rebuiltSharedOutlines = document.getElementById("rebuiltSharedOutlines");
+const rebuiltSyncBbox = document.getElementById("rebuiltSyncBbox");
+const rebuiltSyncLabel = document.getElementById("rebuiltSyncLabel");
+const curtainUi = document.getElementById("curtainUi");
+const curtainDivider = document.getElementById("curtainDivider");
+
+const pageListEl = document.getElementById("pageList");
+const layerListEl = document.getElementById("layerList");
+const inspectorEl = document.getElementById("inspector");
+const slider = document.getElementById("origSlider");
+const origVal = document.getElementById("origVal");
+const curtainSlider = document.getElementById("curtainSlider");
+const curtainVal = document.getElementById("curtainVal");
+const focusBanner = document.getElementById("focusBanner");
+const focusBannerText = document.getElementById("focusBannerText");
+
+function switchTab(tab) {
+  activeTab = tab;
+  document.querySelectorAll(".top-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  document.getElementById("panel-live").classList.toggle("active", tab === "live");
+  document.getElementById("panel-shared").classList.toggle("active", tab === "shared");
+  if (tab === "live") {
+    requestAnimationFrame(applyScale);
+  }
+}
+document.querySelectorAll(".top-tab").forEach(b => {
+  b.addEventListener("click", () => switchTab(b.dataset.tab));
+});
+
+function renderPageSidebar() {
+  const q = document.getElementById("pageSearch").value.trim().toLowerCase();
+  pageListEl.innerHTML = "";
+  for (const p of pages) {
+    const hay = `${p.page_id} ${(p.sharedRefs || []).join(" ")}`.toLowerCase();
+    if (q && !hay.includes(q)) continue;
+    const card = document.createElement("div");
+    card.className = "page-card" + (p.page_id === activePageId ? " active" : "");
+    const m = p.metrics && (p.metrics.with_text_vs_orig || p.metrics.no_text_vs_orig);
+    const metricTxt = m ? `MAE ${m.mae} · ${m.psnr_db}dB` : `${p.canvas.width}×${p.canvas.height}`;
+    const badgeCls = p.uniqueCount === 0 ? "badge zero" : "badge";
+    const badgeTxt = p.uniqueCount === 0 ? `全公共 ${p.sharedCount}` : `公共${p.sharedCount} · 独有${p.uniqueCount}`;
+    card.innerHTML =
+      `<div class="page-card-head">` +
+        `<span class="page-card-title">${escHtml(p.page_id)}</span>` +
+        `<span class="${badgeCls}">${badgeTxt}</span>` +
+      `</div>` +
+      `<div class="page-card-meta">` +
+        `<span>${p.layerCount}层 / ${p.textCount}文</span>` +
+        `<span>${escHtml(metricTxt)}</span>` +
+      `</div>` +
+      `<div class="page-card-links">` +
+        (p.previewHref ? `<a class="mini-link" href="${escHtml(p.previewHref)}" target="_blank" rel="noopener">独立预览</a>` : "") +
+        (p.comparisonSrc ? `<a class="mini-link" href="${escHtml(p.comparisonSrc)}" target="_blank" rel="noopener">静态对比图</a>` : "") +
+      `</div>`;
+    card.querySelectorAll("a").forEach(a => a.addEventListener("click", e => e.stopPropagation()));
+    card.addEventListener("click", () => {
+      focusedSharedRef = null;
+      selectPage(p.page_id);
+    });
+    pageListEl.appendChild(card);
+  }
+}
+
+function renderSharedOutlines() {
+  origSharedOutlines.innerHTML = "";
+  rebuiltSharedOutlines.innerHTML = "";
+  const showAny = showSharedOutlines || Boolean(focusedSharedRef);
+  if (!showAny) {
+    origSharedOutlines.classList.remove("visible");
+    rebuiltSharedOutlines.classList.remove("visible");
+    return;
+  }
+  for (const layer of activeLayers) {
+    if (!layer.shared_ref) continue;
+    const norm = normSharedRef(layer.shared_ref);
+    const isFocused = focusedSharedRef && norm === focusedSharedRef;
+    if (!showSharedOutlines && !isFocused) continue;
+    const cb = cbById.get(layer.id);
+    if (cb && !cb.checked) continue;
+    for (const container of [origSharedOutlines, rebuiltSharedOutlines]) {
+      const box = document.createElement("div");
+      box.className = "shared-outline-box" + (isFocused ? " focused" : "");
+      box.style.left = layer.x + "px";
+      box.style.top = layer.y + "px";
+      box.style.width = layer.width + "px";
+      box.style.height = layer.height + "px";
+      const tag = document.createElement("div");
+      tag.className = "shared-outline-tag";
+      tag.textContent = layer.shared_ref;
+      box.appendChild(tag);
+      container.appendChild(box);
+    }
+  }
+  origSharedOutlines.classList.add("visible");
+  rebuiltSharedOutlines.classList.add("visible");
+}
+
+function inspectLayer(layer) {
+  if (!layer) {
+    inspectorEl.innerHTML = '<div class="insp-empty">悬停或点击散图查看缩略图、路径、shared_ref 与 Unity / Cocos 坐标</div>';
+    return;
+  }
+  const cx = layer.centerX ?? (layer.x + layer.width / 2);
+  const cy = layer.centerY ?? (layer.y + layer.height / 2);
+  const ax = +(cx - activeW / 2).toFixed(2);
+  const ay = +(activeH / 2 - cy).toFixed(2);
+  const norm = normSharedRef(layer.shared_ref);
+  const sharedBadge = layer.shared_ref
+    ? `<span class="shared-tag clickable" id="inspJumpShared" title="点击跳转到公共散图池定位该资产">shared_ref: ${escHtml(layer.shared_ref)} ↗</span>`
+    : `<span class="unique-tag">页面独有 Unique</span>`;
+  const sliceTxt = layer.slice && layer.slice.type
+    ? ` | <span class="k">Slice:</span> ${escHtml(layer.slice.type)}`
+    : "";
+  inspectorEl.innerHTML =
+    `<div class="insp-top">` +
+      `<div class="insp-thumb"><img src="${escHtml(layer.previewSrc)}" alt="" /></div>` +
+      `<div style="min-width:0;flex:1;">` +
+        `<div class="insp-title">${escHtml(layer.id)} <span style="color:#7dd3fc;font-family:monospace;font-size:11px;">(z=${layer.zIndex})</span></div>` +
+        `<div style="margin-top:3px;">${sharedBadge}</div>` +
+      `</div>` +
+    `</div>` +
+    `<div class="insp-grid">` +
+      `<div><span class="k">散图路径:</span> <span class="insp-path">${escHtml(layer.file || layer.previewSrc)}</span></div>` +
+      `<div><span class="k">BBox:</span> [${layer.x}, ${layer.y}, ${layer.width}, ${layer.height}]${sliceTxt}</div>` +
+      `<div><span class="k">Unity / Cocos:</span> anchored=(${ax}, ${ay}), sizeDelta=(${layer.width}, ${layer.height})</div>` +
+    `</div>`;
+  const jumpBtn = document.getElementById("inspJumpShared");
+  if (jumpBtn) {
+    jumpBtn.addEventListener("click", () => {
+      document.getElementById("sharedSearch").value = norm;
+      document.getElementById("catFilter").value = "";
+      document.getElementById("sliceFilter").value = "";
+      renderSharedGallery(norm);
+      switchTab("shared");
+    });
+  }
+}
+
+function updateSyncBbox(layer) {
+  const targets = [
+    [origSyncBbox, origSyncLabel],
+    [rebuiltSyncBbox, rebuiltSyncLabel],
+  ];
+  if (!layer) {
+    for (const [box] of targets) box.style.display = "none";
+    return;
+  }
+  const isShared = Boolean(layer.shared_ref);
+  const labelText = `${layer.id} (z${layer.zIndex}) · ${layer.width}×${layer.height}` + (isShared ? ` · ${layer.shared_ref}` : "");
+  const labelInside = layer.y < 36;
+  for (const [box, lbl] of targets) {
+    box.style.display = "block";
+    box.style.left = layer.x + "px";
+    box.style.top = layer.y + "px";
+    box.style.width = layer.width + "px";
+    box.style.height = layer.height + "px";
+    box.classList.toggle("is-shared", isShared);
+    box.classList.toggle("label-inside", labelInside);
+    lbl.textContent = labelText;
+  }
+}
+
+function refreshHighlight() {
+  const activeId = hoveredId || selectedId;
+  for (const [id, row] of rowById.entries()) {
+    row.classList.toggle("hovered", id === hoveredId);
+    row.classList.toggle("selected", id === selectedId);
+  }
+  const layer = activeId ? activeLayers.find(l => l.id === activeId) : null;
+  updateSyncBbox(layer);
+  inspectLayer(layer);
+}
+
+function setHover(id) {
+  hoveredId = id;
+  refreshHighlight();
+}
+
+function toggleSelect(id) {
+  selectedId = (selectedId === id) ? null : id;
+  refreshHighlight();
+}
+
+function selectPage(pageId, focusSharedId) {
+  const page = pages.find(p => p.page_id === pageId);
+  if (!page) return;
+  activePageId = page.page_id;
+  if (focusSharedId !== undefined) {
+    focusedSharedRef = focusSharedId ? normSharedRef(focusSharedId) : null;
+  }
+  hoveredId = null;
+  selectedId = null;
+
+  activeW = page.canvas.width;
+  activeH = page.canvas.height;
+  activeOrigUrl = page.origUrl || null;
+  activeLayers = [...(page.layers || [])].sort((a, b) => (a.zIndex - b.zIndex));
+
+  document.getElementById("activePageTitle").textContent = page.page_id;
+  const m = page.metrics && (page.metrics.with_text_vs_orig || page.metrics.no_text_vs_orig);
+  document.getElementById("activePageStats").innerHTML =
+    `<b>${activeW}×${activeH}</b> · ${page.layerCount}层 (公共${page.sharedCount}/独有${page.uniqueCount})` +
+    (m ? ` · MAE <b>${m.mae}</b>` : "");
+  const prevLink = document.getElementById("activePreviewLink");
+  prevLink.style.display = page.previewHref ? "inline-block" : "none";
+  if (page.previewHref) prevLink.href = page.previewHref;
+  const compLink = document.getElementById("activeCompLink");
+  compLink.style.display = page.comparisonSrc ? "inline-block" : "none";
+  if (page.comparisonSrc) compLink.href = page.comparisonSrc;
+
+  document.getElementById("rebuiltCaptionSub").textContent = `${activeLayers.length} PNGs`;
+  document.getElementById("rightLayersTitle").textContent = `当前页散图图层 (${activeLayers.length})`;
+
+  origStage.style.width = activeW + "px";
+  origStage.style.height = activeH + "px";
+  stage.style.width = activeW + "px";
+  stage.style.height = activeH + "px";
+
+  if (activeOrigUrl) {
+    origFullImg.src = activeOrigUrl;
+    origOverlayImg.src = activeOrigUrl;
+    curtainOrigImg.src = activeOrigUrl;
+    document.getElementById("origCaptionFile").textContent = page.origName || activeOrigUrl.split("/").pop();
+    document.getElementById("btnModeSide").disabled = false;
+    document.getElementById("btnModeCurtain").disabled = false;
+    slider.disabled = false;
+  } else {
+    origFullImg.removeAttribute("src");
+    origOverlayImg.removeAttribute("src");
+    curtainOrigImg.removeAttribute("src");
+    document.getElementById("origCaptionFile").textContent = "无原图";
+    document.getElementById("btnModeSide").disabled = true;
+    document.getElementById("btnModeCurtain").disabled = true;
+    slider.disabled = true;
+  }
+
+  // Mount live loose PNG layers
+  layersMount.innerHTML = "";
+  imgById = new Map();
+  rowById = new Map();
+  cbById = new Map();
+  for (const layer of activeLayers) {
+    const img = document.createElement("img");
+    img.src = layer.previewSrc;
+    img.alt = layer.id;
+    img.className = "layer-img";
+    img.style.left = layer.x + "px";
+    img.style.top = layer.y + "px";
+    img.style.width = layer.width + "px";
+    img.style.height = layer.height + "px";
+    img.style.zIndex = String(layer.zIndex);
+    if (layer.shadow && typeof layer.shadow === "object") {
+      const ox = Number(layer.shadow.offsetX ?? 0);
+      const oy = Number(layer.shadow.offsetY ?? 4);
+      const bl = Math.max(0, Number(layer.shadow.blur ?? 8));
+      const col = String(layer.shadow.color || "rgba(0,0,0,0.22)");
+      img.style.filter = `drop-shadow(${ox}px ${oy}px ${bl}px ${col})`;
+    }
+    img.addEventListener("mouseenter", () => setHover(layer.id));
+    img.addEventListener("mouseleave", () => setHover(null));
+    img.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleSelect(layer.id);
+    });
+    layersMount.appendChild(img);
+    imgById.set(layer.id, img);
+  }
+
+  // Mount texts[]
+  textMount.innerHTML = "";
+  textMount.style.display = showTexts ? "block" : "none";
+  for (const t of (page.texts || [])) {
+    const el = document.createElement("div");
+    el.className = "text-node";
+    el.textContent = t.text || "";
+    const isCentered = (t.centerX != null && t.centerY != null);
+    const px = isCentered ? t.centerX : (t.x ?? 0);
+    const py = isCentered ? t.centerY : (t.y ?? 0);
+    el.style.left = px + "px";
+    el.style.top = py + "px";
+    if (isCentered) {
+      el.style.transform = "translate(-50%, -50%)";
+    }
+    el.style.fontSize = (t.fontSize || t.font_size || 36) + "px";
+    el.style.color = t.color || t.fill || "#FFFFFF";
+    const sw = t.strokeWidth || t.stroke_width || 0;
+    if (sw > 0) {
+      el.style.webkitTextStroke = `${sw}px ${t.strokeColor || t.stroke_color || t.stroke || "#000000"}`;
+      el.style.paintOrder = "stroke fill";
+    }
+    textMount.appendChild(el);
+  }
+
+  // Right sidebar layer list (top-most first)
+  layerListEl.innerHTML = "";
+  document.getElementById("layerFilter").value = "";
+  let firstMatchedLayer = null;
+  let matchedCount = 0;
+  for (const layer of [...activeLayers].reverse()) {
+    const isMatch = focusedSharedRef && normSharedRef(layer.shared_ref) === focusedSharedRef;
+    if (isMatch) {
+      matchedCount += 1;
+      if (!firstMatchedLayer) firstMatchedLayer = layer;
+    }
+    const row = document.createElement("div");
+    row.className = "layer-item" + (isMatch ? " focused-shared" : "");
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = true;
+    cb.addEventListener("click", (e) => e.stopPropagation());
+    cb.addEventListener("change", () => {
+      const img = imgById.get(layer.id);
+      if (img) img.style.display = cb.checked ? "block" : "none";
+      row.classList.toggle("hidden-layer", !cb.checked);
+      renderSharedOutlines();
+    });
+    row.appendChild(cb);
+    cbById.set(layer.id, cb);
+
+    const thumb = document.createElement("div");
+    thumb.className = "layer-thumb";
+    const timg = document.createElement("img");
+    timg.src = layer.previewSrc;
+    timg.alt = "";
+    thumb.appendChild(timg);
+    row.appendChild(thumb);
+
+    const z = document.createElement("span");
+    z.className = "z";
+    z.textContent = "z" + layer.zIndex;
+    row.appendChild(z);
+
+    const nm = document.createElement("span");
+    nm.className = "name";
+    nm.textContent = layer.id;
+    nm.title = layer.file || layer.previewSrc;
+    row.appendChild(nm);
+
+    if (layer.shared_ref) {
+      const badge = document.createElement("span");
+      badge.className = "shared-tag";
+      badge.textContent = "公共";
+      badge.title = "shared_ref: " + layer.shared_ref;
+      row.appendChild(badge);
+    }
+
+    const dm = document.createElement("span");
+    dm.className = "dim";
+    dm.textContent = `${layer.width}×${layer.height}`;
+    row.appendChild(dm);
+
+    row.addEventListener("mouseenter", () => setHover(layer.id));
+    row.addEventListener("mouseleave", () => setHover(null));
+    row.addEventListener("click", () => toggleSelect(layer.id));
+    layerListEl.appendChild(row);
+    rowById.set(layer.id, row);
+  }
+
+  if (focusedSharedRef) {
+    focusBanner.classList.add("visible");
+    focusBannerText.textContent = `已定位公共散图: ${focusedSharedRef} (本页复用 ${matchedCount} 处)`;
+    if (firstMatchedLayer) {
+      selectedId = firstMatchedLayer.id;
+      const targetRow = rowById.get(firstMatchedLayer.id);
+      if (targetRow && targetRow.scrollIntoView) {
+        requestAnimationFrame(() => targetRow.scrollIntoView({ block: "nearest" }));
+      }
+    }
+  } else {
+    focusBanner.classList.remove("visible");
+  }
+
+  renderPageSidebar();
+  renderSharedOutlines();
+  refreshHighlight();
+  setMode(activeOrigUrl ? currentMode : "overlay");
+}
+
+function hitTestAtCanvasPoint(cx, cy) {
+  for (let i = activeLayers.length - 1; i >= 0; i--) {
+    const l = activeLayers[i];
+    const cb = cbById.get(l.id);
+    if (cb && !cb.checked) continue;
+    if (cx >= l.x && cx <= l.x + l.width && cy >= l.y && cy <= l.y + l.height) {
+      return l.id;
+    }
+  }
+  return null;
+}
+
+origSlot.addEventListener("mousemove", (e) => {
+  const rect = origSlot.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) / currentScale;
+  const cy = (e.clientY - rect.top) / currentScale;
+  setHover(hitTestAtCanvasPoint(cx, cy));
+});
+origSlot.addEventListener("mouseleave", () => setHover(null));
+origSlot.addEventListener("click", (e) => {
+  const rect = origSlot.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) / currentScale;
+  const cy = (e.clientY - rect.top) / currentScale;
+  const hit = hitTestAtCanvasPoint(cx, cy);
+  if (hit) toggleSelect(hit);
+});
+
+function setOrigOpacity(pct) {
+  overlayPct = Math.max(0, Math.min(100, Math.round(pct)));
+  slider.value = String(overlayPct);
+  origVal.textContent = overlayPct + "%";
+  origOverlayImg.style.opacity = String(overlayPct / 100);
+  if (currentMode === "overlay") {
+    document.getElementById("rebuiltCaptionTitle").innerHTML = `<b>叠加对比 Overlay</b> (原图 ${overlayPct}%)`;
+  }
+}
+
+function setCurtainPos(pct) {
+  curtainPct = Math.max(0, Math.min(100, Math.round(pct * 10) / 10));
+  curtainSlider.value = String(Math.round(curtainPct));
+  curtainVal.textContent = Math.round(curtainPct) + "%";
+  curtainOrigImg.style.clipPath = `inset(0 ${(100 - curtainPct).toFixed(2)}% 0 0)`;
+  curtainDivider.style.left = curtainPct + "%";
+  if (currentMode === "curtain") {
+    document.getElementById("rebuiltCaptionTitle").innerHTML =
+      `<b>卷帘对比 Split Curtain</b> (左原图 ${Math.round(curtainPct)}% | 右拼装 ${100 - Math.round(curtainPct)}%)`;
+  }
+}
+
+function setMode(mode) {
+  if (!activeOrigUrl && mode !== "overlay") mode = "overlay";
+  currentMode = mode;
+  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
+  document.getElementById("barSide").classList.toggle("hidden", mode !== "side-by-side");
+  document.getElementById("barOverlay").classList.toggle("hidden", mode !== "overlay");
+  document.getElementById("barCurtain").classList.toggle("hidden", mode !== "curtain");
+
+  origPanel.classList.toggle("hidden", mode !== "side-by-side");
+  origOverlayImg.style.display = (mode === "overlay" && activeOrigUrl) ? "block" : "none";
+  curtainOrigImg.style.display = (mode === "curtain" && activeOrigUrl) ? "block" : "none";
+  curtainUi.classList.toggle("visible", mode === "curtain" && Boolean(activeOrigUrl));
+
+  if (mode === "side-by-side") {
+    document.getElementById("rebuiltCaptionTitle").innerHTML = "<b>实时散图拼装 Live Loose PNGs</b>";
+  } else if (mode === "overlay") {
+    setOrigOpacity(overlayPct);
+  } else if (mode === "curtain") {
+    setCurtainPos(curtainPct);
+  }
+  applyScale();
+}
+
+function applyScale() {
+  if (activeTab !== "live") return;
+  const vw = Math.max(220, viewport.clientWidth - 32);
+  const vh = Math.max(220, viewport.clientHeight - 58);
+  if (zoomMode === "fit") {
+    const cols = currentMode === "side-by-side" ? 2 : 1;
+    const availW = cols === 2 ? (vw - 20) / 2 : vw;
+    currentScale = Math.max(0.08, Math.min(1, availW / activeW, vh / activeH));
+  } else {
+    currentScale = Number(zoomMode) || 1;
+  }
+  const slotW = Math.round(activeW * currentScale);
+  const slotH = Math.round(activeH * currentScale);
+  for (const slot of [origSlot, rebuiltSlot]) {
+    slot.style.width = slotW + "px";
+    slot.style.height = slotH + "px";
+  }
+  origStage.style.transform = `scale(${currentScale.toFixed(5)})`;
+  stage.style.transform = `scale(${currentScale.toFixed(5)})`;
+  stagesRow.style.setProperty("--inv-scale", (1 / currentScale).toFixed(4));
+  document.getElementById("zoomLabel").textContent = Math.round(currentScale * 100) + "%";
+}
+
+let draggingCurtain = false;
+curtainDivider.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  draggingCurtain = true;
+  if (curtainDivider.setPointerCapture) curtainDivider.setPointerCapture(e.pointerId);
+});
+window.addEventListener("pointermove", (e) => {
+  if (!draggingCurtain) return;
+  const rect = rebuiltSlot.getBoundingClientRect();
+  if (rect.width <= 0) return;
+  setCurtainPos(((e.clientX - rect.left) / rect.width) * 100);
+});
+window.addEventListener("pointerup", () => { draggingCurtain = false; });
+
+document.querySelectorAll("#modeSeg button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
+document.querySelectorAll(".zoom-btn").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".zoom-btn").forEach(x => x.classList.remove("active"));
+  b.classList.add("active");
+  zoomMode = b.dataset.zoom;
+  applyScale();
+}));
+document.querySelectorAll(".bg-btn").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".bg-btn").forEach(x => x.classList.remove("active"));
+  b.classList.add("active");
+  currentBg = b.dataset.bg;
+  stage.className = "stage " + currentBg;
+}));
+
+slider.addEventListener("input", () => setOrigOpacity(Number(slider.value)));
+document.getElementById("btnOrig0").onclick = () => setOrigOpacity(0);
+document.getElementById("btnOrig50").onclick = () => setOrigOpacity(50);
+document.getElementById("btnOrig100").onclick = () => setOrigOpacity(100);
+
+curtainSlider.addEventListener("input", () => setCurtainPos(Number(curtainSlider.value)));
+document.getElementById("btnCurtain0").onclick = () => setCurtainPos(0);
+document.getElementById("btnCurtain50").onclick = () => setCurtainPos(50);
+document.getElementById("btnCurtain100").onclick = () => setCurtainPos(100);
+
+document.getElementById("btnAllOn").onclick = () => {
+  cbById.forEach(cb => { cb.checked = true; cb.dispatchEvent(new Event("change")); });
+};
+document.getElementById("btnAllOff").onclick = () => {
+  cbById.forEach(cb => { cb.checked = false; cb.dispatchEvent(new Event("change")); });
+};
+document.getElementById("btnTexts").onclick = (e) => {
+  showTexts = !showTexts;
+  e.currentTarget.classList.toggle("active", showTexts);
+  textMount.style.display = showTexts ? "block" : "none";
+};
+document.getElementById("btnSharedOutline").onclick = (e) => {
+  showSharedOutlines = !showSharedOutlines;
+  e.currentTarget.classList.toggle("active", showSharedOutlines);
+  renderSharedOutlines();
+};
+document.getElementById("btnClearFocus").onclick = () => {
+  focusedSharedRef = null;
+  focusBanner.classList.remove("visible");
+  rowById.forEach(r => r.classList.remove("focused-shared"));
+  renderSharedOutlines();
+};
+
+document.getElementById("pageSearch").addEventListener("input", renderPageSidebar);
+document.getElementById("layerFilter").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  for (const layer of activeLayers) {
+    const row = rowById.get(layer.id);
+    if (!row) continue;
+    const hay = `${layer.id} ${layer.file || ""} ${layer.shared_ref || ""}`.toLowerCase();
+    row.style.display = (!q || hay.includes(q)) ? "flex" : "none";
+  }
+});
+
+// Shared Assets Gallery (Tab 2)
+const catSelect = document.getElementById("catFilter");
+const sliceSelect = document.getElementById("sliceFilter");
+const cats = [...new Set(sharedAssets.map(a => a.category).filter(Boolean))].sort();
+const slices = [...new Set(sharedAssets.map(a => a.slice_type).filter(Boolean))].sort();
+for (const c of cats) {
+  const opt = document.createElement("option");
+  opt.value = c;
+  opt.textContent = c;
+  catSelect.appendChild(opt);
+}
+for (const s of slices) {
+  const opt = document.createElement("option");
+  opt.value = s;
+  opt.textContent = s;
+  sliceSelect.appendChild(opt);
+}
+
+function renderSharedGallery(highlightId) {
+  const q = document.getElementById("sharedSearch").value.trim().toLowerCase();
+  const cat = catSelect.value;
+  const sl = sliceSelect.value;
+  const sortKey = document.getElementById("sharedSort").value;
+  const grid = document.getElementById("sharedGrid");
+  grid.innerHTML = "";
+
+  let items = sharedAssets.filter(a => {
+    if (cat && a.category !== cat) return false;
+    if (sl && a.slice_type !== sl) return false;
+    if (q) {
+      const hay = `${a.component_id} ${a.category || ""} ${a.slice_type || ""} ${(a.used_in_pages || []).join(" ")}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (sortKey === "instances") {
+    items.sort((a, b) => (b.reuse_count - a.reuse_count) || (b.page_count - a.page_count) || a.component_id.localeCompare(b.component_id));
+  } else if (sortKey === "pages") {
+    items.sort((a, b) => (b.page_count - a.page_count) || (b.reuse_count - a.reuse_count) || a.component_id.localeCompare(b.component_id));
+  } else {
+    items.sort((a, b) => a.component_id.localeCompare(b.component_id));
+  }
+
+  document.getElementById("sharedCountLabel").innerHTML = `显示 <b>${items.length}</b> / ${sharedAssets.length} 张`;
+
+  for (const a of items) {
+    const card = document.createElement("div");
+    card.className = "shared-card" + (highlightId && a.component_id === highlightId ? " highlight-card" : "");
+    const dims = Array.isArray(a.dimensions) && a.dimensions.length === 2 ? `${a.dimensions[0]}×${a.dimensions[1]}` : "-";
+    const pagePills = (a.used_in_pages || []).map(pid => {
+      const cnt = (a.per_page_counts && a.per_page_counts[pid]) || 1;
+      const suffix = cnt > 1 ? ` ×${cnt}` : "";
+      return `<button class="page-pill" data-page="${escHtml(pid)}" data-shared="${escHtml(a.component_id)}" title="跳转到 ${escHtml(pid)} 并高亮此公共图">${escHtml(pid)}${suffix}</button>`;
+    }).join("");
+
+    card.innerHTML =
+      `<div class="checker-box"><img src="${escHtml(a.previewSrc)}" alt="${escHtml(a.component_id)}" loading="lazy" /></div>` +
+      `<div class="shared-card-body">` +
+        `<div class="shared-card-name">${escHtml(a.component_id)}</div>` +
+        `<div class="shared-card-meta">` +
+          `<span class="badge">${escHtml(dims)}</span>` +
+          (a.slice_type ? `<span class="badge amber">${escHtml(a.slice_type)}</span>` : "") +
+          (a.category ? `<span class="badge">${escHtml(a.category)}</span>` : "") +
+          `<span class="badge zero">复用 ${a.page_count} 页 · ${a.reuse_count} 处</span>` +
+        `</div>` +
+        `<div style="color:#94a3b8;font-family:monospace;font-size:11px;word-break:break-all;">${escHtml(a.displayPath || a.previewSrc)}</div>` +
+        `<div class="page-pills">${pagePills || '<span style="color:#64748b;font-size:11px;">未被页面直接引用</span>'}</div>` +
+      `</div>`;
+
+    card.querySelectorAll(".page-pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const pid = btn.dataset.page;
+        const sid = btn.dataset.shared;
+        switchTab("live");
+        selectPage(pid, sid);
+      });
+    });
+    grid.appendChild(card);
+  }
+}
+
+document.getElementById("sharedSearch").addEventListener("input", () => renderSharedGallery());
+catSelect.addEventListener("change", () => renderSharedGallery());
+sliceSelect.addEventListener("change", () => renderSharedGallery());
+document.getElementById("sharedSort").addEventListener("change", () => renderSharedGallery());
+
+window.addEventListener("resize", applyScale);
+renderSharedGallery();
+if (activePageId) {
+  selectPage(activePageId);
+}
+</script>
+</body>
+</html>

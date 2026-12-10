@@ -48,8 +48,17 @@ class LayoutReviewTests(unittest.TestCase):
             process.communicate(timeout=5)
         self.addCleanup(stop)
         assert process.stdout is not None
-        self.assertTrue(select.select([process.stdout], [], [], 5)[0], 'server startup timed out')
-        line = process.stdout.readline().strip()
+        if sys.platform == 'win32':
+            import threading
+            lines: list[str] = []
+            reader = threading.Thread(target=lambda: lines.append(process.stdout.readline()), daemon=True)
+            reader.start()
+            reader.join(5)
+            self.assertTrue(lines, 'server startup timed out')
+            line = lines[0].strip()
+        else:
+            self.assertTrue(select.select([process.stdout], [], [], 5)[0], 'server startup timed out')
+            line = process.stdout.readline().strip()
         self.assertTrue(line.startswith('Open: http://127.0.0.1:'), line)
         self.origin = line.removeprefix('Open: ').rstrip('/')
         self.port = int(self.origin.rsplit(':', 1)[1])

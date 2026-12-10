@@ -403,6 +403,164 @@ class ValidateProjectTests(unittest.TestCase):
         errors = validate(project, strict=False, delivery=True).errors
         self.assertTrue(any("lacks a current user page-selection approval" in error for error in errors), errors)
 
+    def test_yaml_unquoted_1_1_slice_type_emits_clear_hint(self) -> None:
+        temp_dir, project = self.copy_example()
+        self.addCleanup(temp_dir.cleanup)
+        comp_path = project / "contracts" / "component-contract.yaml"
+        data = yaml.safe_load(comp_path.read_text(encoding="utf-8"))
+        data["components"][0]["slice"] = {"type": 61, "margins": [0, 0, 0, 0]}
+        comp_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        errors = validate(project, strict=False).errors
+        self.assertTrue(any('invalid slice type 61 (quote "1:1" in YAML)' in err for err in errors), errors)
+
+    def test_direct_layer_split_ignores_untouched_placeholder_sprite_contract(self) -> None:
+        temp_dir, project = self.copy_example()
+        self.addCleanup(temp_dir.cleanup)
+        # Create v3 layout + layers_1to1 to mark Direct Layer Splitting mode.
+        (project / "layers_1to1").mkdir(exist_ok=True)
+        bg = project / "layers_1to1" / "01_bg.png"
+        shutil.copyfile(project / "assets/pages/shop-v1.png", bg)
+        (project / "layout.json").write_text(
+            json.dumps({
+                "schema_version": 3,
+                "screen_id": "shop",
+                "canvas": {"width": 1080, "height": 1920},
+                "coordinateOrigin": "top-left",
+                "layers": [{"zIndex": 0, "id": "bg", "file": "layers_1to1/01_bg.png", "x": 0, "y": 0, "width": 1080, "height": 1920}],
+            }),
+            encoding="utf-8",
+        )
+        # Replace sprite-contract.yaml with untouched scaffold placeholder referencing nonexistent screen_id 'home'.
+        placeholder = yaml.safe_load((ROOT / "templates/contracts/sprite-contract.yaml").read_text(encoding="utf-8"))
+        placeholder["project_id"] = project.name
+        (project / "contracts/sprite-contract.yaml").write_text(
+            yaml.safe_dump(placeholder, sort_keys=False), encoding="utf-8"
+        )
+        errors = [e for e in validate(project, strict=False).errors if "sprite-contract.yaml" in e]
+        self.assertEqual(errors, [], errors)
+
+    def test_multipage_direct_layer_split_shared_screen_id_index_and_delivery(self) -> None:
+        temp_dir, project = self.copy_example()
+        self.addCleanup(temp_dir.cleanup)
+        from PIL import Image
+        from asset_library import build_library_from_shared_dir
+        from layout_review_server import layout_snapshot, validate_layout
+
+        # Remove legacy contracts & replace sprite-contract with untouched placeholder.
+        (project / "contracts" / "atlas-contract.yaml").unlink(missing_ok=True)
+        placeholder = yaml.safe_load((ROOT / "templates/contracts/sprite-contract.yaml").read_text(encoding="utf-8"))
+        placeholder["project_id"] = project.name
+        (project / "contracts/sprite-contract.yaml").write_text(
+            yaml.safe_dump(placeholder, sort_keys=False), encoding="utf-8"
+        )
+
+        # Create shared layer PNG + contracts/asset-library.json (Direct Layer Split mode).
+        shared_dir = project / "assets" / "shared" / "layers"
+        shared_dir.mkdir(parents=True, exist_ok=True)
+        shared_btn = shared_dir / "shared_btn_buy.png"
+        Image.new("RGBA", (64, 32), (80, 200, 60, 255)).save(shared_btn)
+        build_library_from_shared_dir(project / "contracts" / "asset-library.json", shared_dir)
+
+        # Create per-page Direct Layer Split output under pages/shop/.
+        shop_page = project / "assets" / "pages" / "shop-v1.png"
+        shop_dims = inspect_image(shop_page)[0]
+        page_1to1 = project / "pages" / "shop" / "layers_1to1"
+        page_1to1.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(shop_page, page_1to1 / "01_bg.png")
+        shutil.copyfile(shared_btn, page_1to1 / "02_btn.png")
+        shop_layout = {
+            "schema_version": 3,
+            "screen_id": "shop",
+            "canvas": {"width": shop_dims[0], "height": shop_dims[1]},
+            "coordinateOrigin": "top-left",
+            "source": "assets/pages/shop-v1.png",
+            "layers": [
+                {"zIndex": 0, "id": "bg", "file": "pages/shop/layers_1to1/01_bg.png", "x": 0, "y": 0, "width": shop_dims[0], "height": shop_dims[1]},
+                {"zIndex": 10, "id": "btn", "file": "pages/shop/layers_1to1/02_btn.png", "shared_ref": "shared_btn_buy", "x": 10, "y": 10, "width": 64, "height": 32},
+            ],
+        }
+        (project / "pages" / "shop" / "layout.json").write_text(json.dumps(shop_layout), encoding="utf-8")
+
+        # Validate missing shared_ref errors immediately when assets/shared/layers exists.
+        bad_layout = json.loads(json.dumps(shop_layout))
+        bad_layout["layers"][1]["shared_ref"] = "shared_missing_icon"
+        with self.assertRaisesRegex(ValueError, "shared_ref 'shared_missing_icon' not found"):
+            validate_layout(project, bad_layout, layout_dir=project / "pages" / "shop")
+
+        # Multi-page v3 index layout.json.
+        index_layout = {
+            "schema_version": 3,
+            "coordinateOrigin": "top-left",
+            "pages": [{"page_id": "shop", "layout_path": "pages/shop/layout.json", "source": "assets/pages/shop-v1.png"}],
+        }
+        (project / "layout.json").write_text(json.dumps(index_layout), encoding="utf-8")
+        l_hash, i_hash = layout_snapshot(project, index_layout)
+
+        # Build delivery package + manifest using screen_id: shared for the shared layer!
+        pkg_path = project / "packages" / "multipage-delivery.zip"
+        with zipfile.ZipFile(pkg_path, "w") as archive:
+            archive.write(project / "layout.json", "layout.json")
+            archive.write(project / "pages/shop/layout.json", "pages/shop/layout.json")
+        shop_sha = hashlib.sha256(shop_page.read_bytes()).hexdigest()
+        shared_sha = hashlib.sha256(shared_btn.read_bytes()).hexdigest()
+        pkg_sha = hashlib.sha256(pkg_path.read_bytes()).hexdigest()
+
+        manifest = {
+            "schema_version": 1,
+            "project_id": project.name,
+            "assets": [
+                {
+                    "id": "page-shop-v1", "kind": "page", "screen_id": "shop",
+                    "status": "approved", "approved": True,
+                    "source_type": "user-supplied", "provenance": "User-supplied shop image",
+                    "path": "assets/pages/shop-v1.png", "dimensions": shop_dims,
+                    "transparent_background": False, "sha256": shop_sha,
+                },
+                {
+                    "id": "shared-btn-buy", "kind": "layer-hires", "screen_id": "shared",
+                    "status": "approved", "approved": True,
+                    "source_type": "derived", "source_asset": "page-shop-v1", "source_sha256": shop_sha,
+                    "path": "assets/shared/layers/shared_btn_buy.png", "dimensions": [64, 32],
+                    "transparent_background": True, "sha256": shared_sha,
+                },
+                {
+                    "id": "pkg-multipage-v1", "kind": "package", "screen_id": "shared",
+                    "status": "approved", "approved": True,
+                    "source_type": "programmatic", "generation_method": "rebuild_and_verify.py",
+                    "path": "packages/multipage-delivery.zip", "sha256": pkg_sha,
+                },
+            ],
+        }
+        (project / "contracts/asset-manifest.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+        (project / "contracts/export-contract.yaml").write_text(yaml.safe_dump({
+            "schema_version": 1, "project_id": project.name, "status": "draft",
+            "source_atlas_id": None, "layout_path": "layout.json",
+            "targets": [{"engine": "unity", "format": "json-manifest", "manifest_path": "exports/unity/ui.json", "native_project_files": False}],
+            "review": {"complete": True},
+        }, sort_keys=False), encoding="utf-8")
+        self.write_approvals(project, [
+            {"gate": "constraints", "target": "project", "quote": "确认", "recorded_at": "2026-12-09"},
+            {"gate": "page-selection", "target": "shop", "asset": "page-shop-v1", "asset_sha256": shop_sha, "quote": "选定", "recorded_at": "2026-12-09"},
+            {"gate": "page-final", "target": "shop", "asset": "page-shop-v1", "asset_sha256": shop_sha, "quote": "通过", "recorded_at": "2026-12-09"},
+            {
+                "gate": "delivery", "target": "pkg-multipage-v1", "asset": "pkg-multipage-v1",
+                "asset_sha256": pkg_sha, "layout_path": "layout.json",
+                "layout_sha256": l_hash, "images_sha256": i_hash,
+                "quote": "交付通过", "recorded_at": "2026-12-09",
+            },
+        ])
+
+        # Multi-page direct split passes --strict --delivery with placeholder sprite-contract, screen_id: shared, and no legacy shared-review/!
+        report = validate(project, strict=True, delivery=True)
+        self.assertEqual(report.errors, [], report.errors)
+        self.assertEqual(report.warnings, [], report.warnings)
+
+        # Page asset with screen_id: shared MUST still be rejected.
+        manifest["assets"][0]["screen_id"] = "shared"
+        (project / "contracts/asset-manifest.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+        errors = validate(project, strict=False).errors
+        self.assertTrue(any("unknown screen_id 'shared'" in err for err in errors), errors)
+
 
 
 if __name__ == "__main__":

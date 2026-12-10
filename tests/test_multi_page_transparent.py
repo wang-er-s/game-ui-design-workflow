@@ -8,11 +8,17 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location('multi_page', ROOT/'experiments/multi-page-transparent/run.py')
-RUN = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(RUN)
+_SKIP_REASON = None
+RUN = None
+try:
+    SPEC = importlib.util.spec_from_file_location('multi_page', ROOT/'experiments/multi-page-transparent/run.py')
+    RUN = importlib.util.module_from_spec(SPEC)
+    SPEC.loader.exec_module(RUN)
+except ModuleNotFoundError as exc:
+    _SKIP_REASON = f"optional experiment dependency unavailable: {exc}"
 
 
+@unittest.skipIf(_SKIP_REASON is not None, _SKIP_REASON or "")
 class MultiPageTransparentTests(unittest.TestCase):
     def test_text_only_difference_is_excluded_but_graphics_difference_counts(self):
         source = Image.new('RGB', (60, 60), 'white')

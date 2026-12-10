@@ -2,41 +2,51 @@ schema_version: 1
 project_id: "{{PROJECT_ID}}"
 source_screen_id: home
 source_screen_status: pending-approval
+# Note (YAML 1.1 / PyYAML): always quote "1:1" in slice.type (e.g. slice: {type: "1:1", margins: [0, 0, 0, 0]});
+# unquoted 1:1 is parsed as sexagesimal integer 61.
 components:
   - id: home_background
-    name: 首页背景
+    name: 首页纯净背景
     category: background
+    z_index: 0
     reusable: false
     transparent_background: false
+    matte_mode: opaque
     text_policy: none
     target_size: [1080, 1920]
     states: [default]
     material: scene
     atlas_group: background
     slice: {type: full, margins: [0, 0, 0, 0]}
-    export_targets: [godot, unity]
+    export_targets: [unity, cocos, godot]
     style_dependencies:
       - visual.materials
       - visual.lighting
       - colors.background
     prompt: ""
+    hires_path: ""
+    scaled_1to1_path: ""
     output: ""
   - id: primary_button
-    name: 主按钮
+    name: 主按钮底板
     category: control
+    z_index: 10
     reusable: true
     transparent_background: true
+    matte_mode: native-alpha
     text_policy: no-text
     target_size: [640, 192]
     states: [default, pressed, disabled]
     material: ""
     atlas_group: button
     slice: {type: 9-slice, margins: [24, 24, 24, 24]}
-    export_targets: [godot, unity]
+    export_targets: [unity, cocos, godot]
     style_dependencies:
       - colors.primary
       - geometry.radius
       - geometry.stroke
       - effects.shadow
     prompt: ""
+    hires_path: ""
+    scaled_1to1_path: ""
     output: ""

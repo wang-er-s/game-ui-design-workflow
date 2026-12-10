@@ -166,3 +166,50 @@ class AssetRegenerationTests(unittest.TestCase):
             (TEMPLATES / "component.txt").read_bytes(),
         )
         self.assertFalse(list((self.work / "assets").iterdir()))
+
+    def test_direct_layer_bg_and_element_with_chroma_key(self) -> None:
+        bg_res = self.generate(
+            "layer-bg",
+            "bg-pure-v1",
+            "--keep", "海面与远山",
+            "--remove", "弹窗与按钮",
+        )
+        self.assertEqual(bg_res.returncode, 0, bg_res.stderr)
+        bg_sent = self.sent_arguments()
+        self.assertNotIn("--transparent", bg_sent)
+        self.assertIn("KEEP（完整保留）", bg_sent[bg_sent.index("--prompt") + 1])
+        self.assertIn("REMOVE COMPLETELY", bg_sent[bg_sent.index("--prompt") + 1])
+
+        el_native = self.generate("layer-element", "icon-native-v1")
+        self.assertEqual(el_native.returncode, 0, el_native.stderr)
+        self.assertIn("--transparent", self.sent_arguments())
+
+        el_chroma = self.generate("layer-element", "icon-chroma-v1", "--chroma-key", "#FF00FF")
+        self.assertEqual(el_chroma.returncode, 0, el_chroma.stderr)
+        sent = self.sent_arguments()
+        self.assertNotIn("--transparent", sent)
+        prompt = sent[sent.index("--prompt") + 1]
+        self.assertIn("#FF00FF", prompt)
+        self.assertIn("严禁向 #FF00FF 背景投射任何外阴影", prompt)
+
+        bad_bg_chroma = self.generate("layer-bg", "bg-bad-v1", "--chroma-key", "#FF00FF")
+        self.assertNotEqual(bad_bg_chroma.returncode, 0)
+        bad_hex = self.generate("layer-element", "el-bad-v1", "--chroma-key", "magenta")
+        self.assertNotEqual(bad_hex.returncode, 0)
+
+    def test_failed_backend_cleans_up_new_prompt_record_for_retry(self) -> None:
+        self.backend.write_text("import sys\nsys.exit(1)\n", encoding="utf-8")
+        failed = self.generate("layer-element", "retry-v1")
+        self.assertEqual(failed.returncode, 1)
+        record = self.work / "prompts" / "retry-v1.txt"
+        self.assertFalse(record.exists(), "prompt record should be cleaned up on backend failure")
+
+        # Restore working backend and retry with the exact same --prompt-record path.
+        self.backend.write_text(
+            "import json, sys\nfrom pathlib import Path\n"
+            'Path("request.json").write_text(json.dumps(sys.argv[1:]), encoding="utf-8")\n',
+            encoding="utf-8",
+        )
+        retried = self.generate("layer-element", "retry-v1")
+        self.assertEqual(retried.returncode, 0, retried.stderr)
+        self.assertTrue(record.is_file())

@@ -1,0 +1,1153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>__TITLE__</title>
+<style>
+  :root {
+    --bg: #0d1118;
+    --panel: #151b26;
+    --panel-2: #1c2434;
+    --border: #2a354b;
+    --text: #e8ecf4;
+    --muted: #93a3bd;
+    --cyan: #38bdf8;
+    --cyan-bg: rgba(56, 189, 248, 0.14);
+    --amber: #f59e0b;
+    --amber-bg: rgba(245, 158, 11, 0.16);
+    --green: #4ade80;
+    --inv-scale: 1;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .topbar {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    z-index: 30;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 700; white-space: nowrap; }
+  .pill {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .pill b { color: var(--cyan); }
+  .pill.amber b { color: var(--amber); }
+  .pill.green b { color: var(--green); }
+  .seg-group {
+    display: inline-flex;
+    background: #0f141e;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+  }
+  button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid #394763;
+    border-radius: 6px;
+    padding: 5px 10px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+  }
+  button:hover:not(:disabled) { background: #27334a; border-color: #4f6287; }
+  button:disabled { opacity: 0.42; cursor: not-allowed; }
+  button.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
+  .seg-group button {
+    border: none;
+    background: transparent;
+    border-radius: 6px;
+    padding: 5px 11px;
+    color: var(--muted);
+  }
+  .seg-group button:hover:not(:disabled) { color: var(--text); background: rgba(255,255,255,0.06); }
+  .seg-group button.active { background: #2563eb; color: #fff; }
+  .toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .subbar {
+    background: #121722;
+    border-bottom: 1px solid var(--border);
+    padding: 7px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .mode-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mode-bar.hidden { display: none; }
+  .mode-hint { color: var(--muted); font-size: 12px; }
+  .slider-val { min-width: 40px; text-align: right; font-family: monospace; color: var(--cyan); }
+  input[type="range"] { accent-color: var(--cyan); cursor: pointer; }
+  .workspace {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+  }
+  aside.sidebar {
+    width: 356px;
+    flex-shrink: 0;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .side-head {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .side-head-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .side-title { font-size: 13px; font-weight: 700; }
+  .search-input {
+    width: 100%;
+    background: #0f141e;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--cyan); }
+  .layer-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .layer-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 7px;
+    border-radius: 7px;
+    font-size: 12px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    background: transparent;
+  }
+  .layer-item:hover, .layer-item.hovered { background: #202a3d; border-color: var(--cyan); }
+  .layer-item.selected { background: rgba(56, 189, 248, 0.16); border-color: var(--cyan); }
+  .layer-item.is-shared.selected, .layer-item.is-shared.hovered { border-color: var(--amber); }
+  .layer-item.hidden-layer { opacity: 0.45; }
+  .layer-thumb {
+    width: 24px;
+    height: 24px;
+    border-radius: 4px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #2e3a52;
+    overflow: hidden;
+    background-image: linear-gradient(45deg, #2a3040 25%, transparent 25%),
+      linear-gradient(-45deg, #2a3040 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #2a3040 75%),
+      linear-gradient(-45deg, transparent 75%, #2a3040 75%);
+    background-size: 8px 8px;
+    background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+    background-color: #1b202b;
+  }
+  .layer-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+  .layer-item .z { color: #7dd3fc; min-width: 28px; font-family: monospace; font-size: 11px; }
+  .layer-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layer-item .dim { color: var(--muted); font-family: monospace; font-size: 11px; flex-shrink: 0; }
+  .shared-tag {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--amber-bg);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    flex-shrink: 0;
+  }
+  .unique-tag {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(148, 163, 184, 0.14);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    flex-shrink: 0;
+  }
+  .inspector {
+    padding: 10px 12px;
+    border-top: 1px solid var(--border);
+    background: #101520;
+    font-size: 11.5px;
+    line-height: 1.55;
+    min-height: 146px;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .insp-empty { color: var(--muted); padding: 10px 2px; }
+  .insp-top { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
+  .insp-thumb {
+    width: 48px;
+    height: 48px;
+    border-radius: 6px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    overflow: hidden;
+    background-image: linear-gradient(45deg, #2a3040 25%, transparent 25%),
+      linear-gradient(-45deg, #2a3040 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #2a3040 75%),
+      linear-gradient(-45deg, transparent 75%, #2a3040 75%);
+    background-size: 10px 10px;
+    background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+    background-color: #1b202b;
+  }
+  .insp-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .insp-title { font-weight: 700; font-size: 13px; color: #f8fafc; word-break: break-all; }
+  .insp-grid { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #cbd5e1; }
+  .insp-grid .k { color: #7dd3fc; }
+  .insp-path { color: #a5f3fc; word-break: break-all; }
+  main#viewport {
+    flex: 1;
+    overflow: auto;
+    padding: 16px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    position: relative;
+  }
+  .stages-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 18px;
+    margin: auto;
+  }
+  .stage-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .stage-panel.hidden { display: none; }
+  .stage-caption {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: #cbd5e1;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 10px;
+  }
+  .stage-caption .sub { color: var(--muted); font-family: monospace; font-size: 11px; }
+  .stage-slot {
+    position: relative;
+    box-shadow: 0 12px 42px rgba(0, 0, 0, 0.55);
+    border: 1px solid #32405a;
+    border-radius: 4px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+    overflow: hidden;
+  }
+  .bg-checker {
+    background-image: linear-gradient(45deg, #2a2f3a 25%, transparent 25%),
+      linear-gradient(-45deg, #2a2f3a 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #2a2f3a 75%),
+      linear-gradient(-45deg, transparent 75%, #2a2f3a 75%);
+    background-size: 24px 24px;
+    background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+    background-color: #1e222b;
+  }
+  .bg-light { background: #f8fafc; }
+  .bg-dark { background: #0f1117; }
+  .layer-img {
+    position: absolute;
+    pointer-events: auto;
+    user-select: none;
+    -webkit-user-drag: none;
+    image-rendering: auto;
+  }
+  .orig-full-img {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+  .text-node {
+    position: absolute;
+    white-space: nowrap;
+    pointer-events: none;
+    font-weight: 700;
+  }
+  .orig-overlay {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 9400;
+    display: none;
+  }
+  .curtain-orig {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 9450;
+    display: none;
+  }
+  .shared-outlines-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 9600;
+    display: none;
+  }
+  .shared-outlines-layer.visible { display: block; }
+  .shared-outline-box {
+    position: absolute;
+    border: calc(2.2px * var(--inv-scale)) dashed #f59e0b;
+    background: rgba(245, 158, 11, 0.11);
+    pointer-events: none;
+  }
+  .shared-outline-tag {
+    position: absolute;
+    left: 0;
+    top: 0;
+    background: rgba(217, 119, 6, 0.92);
+    color: #fff;
+    font-size: calc(10px * var(--inv-scale));
+    font-family: monospace;
+    padding: calc(1px * var(--inv-scale)) calc(4px * var(--inv-scale));
+    white-space: nowrap;
+    line-height: 1.25;
+  }
+  .sync-bbox {
+    position: absolute;
+    pointer-events: none;
+    z-index: 9700;
+    display: none;
+    border: calc(2.5px * var(--inv-scale)) solid #38bdf8;
+    background: rgba(56, 189, 248, 0.12);
+    box-shadow: 0 0 0 calc(1px * var(--inv-scale)) rgba(0, 0, 0, 0.75);
+  }
+  .sync-bbox.is-shared {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.14);
+  }
+  .sync-bbox-label {
+    position: absolute;
+    left: 0;
+    top: calc(-22px * var(--inv-scale));
+    background: #0284c7;
+    color: #fff;
+    font-size: calc(11px * var(--inv-scale));
+    font-family: monospace;
+    padding: calc(2px * var(--inv-scale)) calc(6px * var(--inv-scale));
+    border-radius: calc(4px * var(--inv-scale));
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  }
+  .sync-bbox.is-shared .sync-bbox-label { background: #d97706; }
+  .sync-bbox.label-inside .sync-bbox-label { top: calc(2px * var(--inv-scale)); left: calc(2px * var(--inv-scale)); }
+  .curtain-ui {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 50;
+    display: none;
+  }
+  .curtain-ui.visible { display: block; }
+  .curtain-divider {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    margin-left: -1.5px;
+    background: #38bdf8;
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.9);
+    pointer-events: auto;
+    cursor: ew-resize;
+  }
+  .curtain-handle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: #0f172a;
+    border: 2px solid #38bdf8;
+    color: #e0f2fe;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 700;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+    user-select: none;
+  }
+  .curtain-badge {
+    position: absolute;
+    top: 10px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.82);
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    color: #f8fafc;
+    font-size: 11px;
+    font-weight: 600;
+    pointer-events: none;
+  }
+  .curtain-badge.left { left: 10px; }
+  .curtain-badge.right { right: 10px; }
+  .manifest-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 8, 14, 0.72);
+    z-index: 100;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .manifest-modal.open { display: flex; }
+  .manifest-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    width: min(860px, 94vw);
+    max-height: 82vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+  }
+  .manifest-head {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .manifest-body { overflow-y: auto; padding: 10px 16px 16px; }
+  .manifest-table { width: 100%; border-collapse: collapse; font-size: 12px; font-family: monospace; }
+  .manifest-table th, .manifest-table td {
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid #222c40;
+  }
+  .manifest-table th { color: var(--muted); font-family: sans-serif; font-weight: 600; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <h1 id="pageTitle">1:1 散图实时拼装预览</h1>
+    <span class="pill" id="canvasMeta"></span>
+    <span class="pill amber" id="sharedMeta"></span>
+    <span class="pill green" id="metricsMeta" style="display:none;"></span>
+  </div>
+  <div class="seg-group" id="modeSeg" role="tablist" aria-label="对比模式">
+    <button data-mode="side-by-side" id="btnModeSide">并排对比</button>
+    <button data-mode="overlay" id="btnModeOverlay">叠加对比</button>
+    <button data-mode="curtain" id="btnModeCurtain">卷帘对比</button>
+  </div>
+  <div class="toolbar-right">
+    <div class="seg-group" id="zoomSeg" aria-label="缩放比例">
+      <button data-zoom="fit" class="zoom-btn active">自适应</button>
+      <button data-zoom="0.5" class="zoom-btn">50%</button>
+      <button data-zoom="1" class="zoom-btn">100%</button>
+    </div>
+    <span class="pill" id="zoomLabel">100%</span>
+    <div class="seg-group" id="bgSeg" aria-label="画布底色">
+      <button data-bg="bg-checker" class="bg-btn active">棋盘格</button>
+      <button data-bg="bg-dark" class="bg-btn">深色</button>
+      <button data-bg="bg-light" class="bg-btn">浅色</button>
+    </div>
+    <button id="btnManifest" title="查看所有导出散图相对路径与公共素材映射">散图路径清单</button>
+  </div>
+</header>
+
+<div class="subbar">
+  <div class="mode-bar" id="barSide">
+    <span class="mode-hint">左：原图 (Original) &nbsp;|&nbsp; 右：按 layout.json 实时拼装导出散图 (layers_1to1/*.png) &nbsp;·&nbsp; 悬停或点击任意图层双画布同步高亮</span>
+  </div>
+  <div class="mode-bar hidden" id="barOverlay">
+    <span>原图叠加:</span>
+    <input id="origSlider" type="range" min="0" max="100" value="50" style="width:180px;" />
+    <span class="slider-val" id="origVal">50%</span>
+    <button id="btnOrig0">0% 纯拼装</button>
+    <button id="btnOrig50">50% 重影检查</button>
+    <button id="btnOrig100">100% 原图</button>
+  </div>
+  <div class="mode-bar hidden" id="barCurtain">
+    <span>卷帘位置:</span>
+    <input id="curtainSlider" type="range" min="0" max="100" value="50" style="width:180px;" />
+    <span class="slider-val" id="curtainVal">50%</span>
+    <button id="btnCurtain0">0% 拼装</button>
+    <button id="btnCurtain50">50% 对半</button>
+    <button id="btnCurtain100">100% 原图</button>
+    <span class="mode-hint">支持直接左右拖动画面中的 ⇄ 手柄</span>
+  </div>
+  <div class="toolbar-right">
+    <button id="btnTexts" class="active">显示文字层</button>
+    <button id="btnSharedOutline">仅标亮公共图 (shared_ref)</button>
+  </div>
+</div>
+
+<div class="workspace">
+  <aside class="sidebar">
+    <div class="side-head">
+      <div class="side-head-row">
+        <span class="side-title" id="layerListTitle">图层清单 (顶→底)</span>
+        <div style="display:flex;gap:6px;">
+          <button id="btnAllOn">全部显示</button>
+          <button id="btnAllOff">全部隐藏</button>
+        </div>
+      </div>
+      <input id="layerFilter" class="search-input" type="search" placeholder="筛选图层 ID / 散图路径 / shared_ref..." />
+    </div>
+    <div class="layer-list" id="layerList"></div>
+    <div class="inspector" id="inspector">
+      <div class="insp-empty">悬停或点击图层查看散图路径、shared_ref 归属与 Unity / Cocos 坐标换算值</div>
+    </div>
+  </aside>
+
+  <main id="viewport">
+    <div class="stages-row" id="stagesRow">
+      <div class="stage-panel" id="origPanel">
+        <div class="stage-caption">
+          <span><b>原图 Original</b></span>
+          <span class="sub" id="origCaptionFile"></span>
+        </div>
+        <div class="stage-slot" id="origSlot">
+          <div class="stage bg-dark" id="origStage">
+            <img class="orig-full-img" id="origFullImg" alt="Original" />
+            <div class="shared-outlines-layer" id="origSharedOutlines"></div>
+            <div class="sync-bbox" id="origSyncBbox"><div class="sync-bbox-label" id="origSyncLabel"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage-panel" id="rebuiltPanel">
+        <div class="stage-caption">
+          <span id="rebuiltCaptionTitle"><b>实时散图拼装 Live Loose PNGs</b></span>
+          <span class="sub" id="rebuiltCaptionSub"></span>
+        </div>
+        <div class="stage-slot" id="rebuiltSlot">
+          <div class="stage bg-checker" id="stage">
+            <img class="orig-overlay" id="origOverlayImg" alt="Original overlay" />
+            <img class="curtain-orig" id="curtainOrigImg" alt="Original curtain" />
+            <div class="shared-outlines-layer" id="rebuiltSharedOutlines"></div>
+            <div class="sync-bbox" id="rebuiltSyncBbox"><div class="sync-bbox-label" id="rebuiltSyncLabel"></div></div>
+          </div>
+          <div class="curtain-ui" id="curtainUi">
+            <span class="curtain-badge left">◀ 原图 Original</span>
+            <span class="curtain-badge right">散图拼装 Live ▶</span>
+            <div class="curtain-divider" id="curtainDivider" style="left:50%;">
+              <div class="curtain-handle" title="左右拖动对比原图与实时拼装">⇄</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="manifest-modal" id="manifestModal">
+  <div class="manifest-card">
+    <div class="manifest-head">
+      <strong id="manifestTitle">散图路径清单</strong>
+      <div style="display:flex;gap:8px;">
+        <button id="btnCopyManifest">复制路径列表</button>
+        <button id="btnCloseManifest">关闭</button>
+      </div>
+    </div>
+    <div class="manifest-body">
+      <table class="manifest-table">
+        <thead>
+          <tr><th>zIndex</th><th>图层 ID</th><th>导出散图路径 (file)</th><th>尺寸</th><th>公共来源 (shared_ref)</th></tr>
+        </thead>
+        <tbody id="manifestTbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const layoutData = /*__LAYOUT_DATA_JSON__*/null;
+const origImageUrl = /*__ORIG_URL_JSON__*/null;
+
+const W = layoutData.canvas.width;
+const H = layoutData.canvas.height;
+const sortedLayers = [...layoutData.layers].sort((a, b) => (a.zIndex - b.zIndex));
+const sharedCount = sortedLayers.filter(l => Boolean(l.shared_ref)).length;
+const uniqueCount = sortedLayers.length - sharedCount;
+
+const viewport = document.getElementById("viewport");
+const stagesRow = document.getElementById("stagesRow");
+const origPanel = document.getElementById("origPanel");
+const origSlot = document.getElementById("origSlot");
+const origStage = document.getElementById("origStage");
+const origFullImg = document.getElementById("origFullImg");
+const origSharedOutlines = document.getElementById("origSharedOutlines");
+const origSyncBbox = document.getElementById("origSyncBbox");
+const origSyncLabel = document.getElementById("origSyncLabel");
+
+const rebuiltPanel = document.getElementById("rebuiltPanel");
+const rebuiltSlot = document.getElementById("rebuiltSlot");
+const stage = document.getElementById("stage");
+const origOverlayImg = document.getElementById("origOverlayImg");
+const curtainOrigImg = document.getElementById("curtainOrigImg");
+const rebuiltSharedOutlines = document.getElementById("rebuiltSharedOutlines");
+const rebuiltSyncBbox = document.getElementById("rebuiltSyncBbox");
+const rebuiltSyncLabel = document.getElementById("rebuiltSyncLabel");
+const curtainUi = document.getElementById("curtainUi");
+const curtainDivider = document.getElementById("curtainDivider");
+
+const layerList = document.getElementById("layerList");
+const inspector = document.getElementById("inspector");
+const slider = document.getElementById("origSlider");
+const origVal = document.getElementById("origVal");
+const curtainSlider = document.getElementById("curtainSlider");
+const curtainVal = document.getElementById("curtainVal");
+
+if (layoutData.screen_id) {
+  document.getElementById("pageTitle").textContent = `1:1 实时拼装预览 · ${layoutData.screen_id}`;
+}
+document.getElementById("canvasMeta").innerHTML =
+  `画布 <b>${W}×${H}</b> · 图层 <b>${sortedLayers.length}</b> · 文字 <b>${(layoutData.texts || []).length}</b>`;
+document.getElementById("sharedMeta").innerHTML =
+  `公共图 <b>${sharedCount}</b> · 独有 <b>${uniqueCount}</b>`;
+const wtMetrics = layoutData.metrics && (layoutData.metrics.with_text_vs_orig || layoutData.metrics.no_text_vs_orig);
+if (wtMetrics) {
+  const mEl = document.getElementById("metricsMeta");
+  mEl.style.display = "inline-flex";
+  mEl.innerHTML = `MAE <b>${wtMetrics.mae}</b> · PSNR <b>${wtMetrics.psnr_db} dB</b>`;
+}
+document.getElementById("rebuiltCaptionSub").textContent = `${sortedLayers.length} PNGs (${W}×${H})`;
+document.getElementById("btnManifest").textContent = `散图路径清单 (${sortedLayers.length})`;
+document.getElementById("btnManifest").title = sortedLayers.slice(0, 6).map(l => l.file || l.previewSrc).join("\n") + (sortedLayers.length > 6 ? `\n...共 ${sortedLayers.length} 张` : "");
+
+origStage.style.width = W + "px";
+origStage.style.height = H + "px";
+stage.style.width = W + "px";
+stage.style.height = H + "px";
+
+function escHtml(val) {
+  return String(val ?? "").replace(/[&<>"']/g, ch => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[ch]));
+}
+
+const imgById = new Map();
+const rowById = new Map();
+const cbById = new Map();
+let hoveredId = null;
+let selectedId = null;
+let currentMode = origImageUrl ? "side-by-side" : "overlay";
+let zoomMode = "fit";
+let currentScale = 1;
+let overlayPct = origImageUrl ? 50 : 0;
+let curtainPct = 50;
+let showSharedOutlines = false;
+let currentBg = "bg-checker";
+
+if (origImageUrl) {
+  origFullImg.src = origImageUrl;
+  origOverlayImg.src = origImageUrl;
+  curtainOrigImg.src = origImageUrl;
+  document.getElementById("origCaptionFile").textContent = origImageUrl.split("/").pop();
+} else {
+  document.getElementById("btnModeSide").disabled = true;
+  document.getElementById("btnModeSide").title = "未提供原图";
+  document.getElementById("btnModeCurtain").disabled = true;
+  document.getElementById("btnModeCurtain").title = "未提供原图";
+  slider.disabled = true;
+  slider.value = "0";
+  origVal.textContent = "0%";
+}
+
+for (const layer of sortedLayers) {
+  const img = document.createElement("img");
+  img.src = layer.previewSrc;
+  img.alt = layer.id;
+  img.className = "layer-img";
+  img.style.left = layer.x + "px";
+  img.style.top = layer.y + "px";
+  img.style.width = layer.width + "px";
+  img.style.height = layer.height + "px";
+  img.style.zIndex = String(layer.zIndex);
+  if (layer.shadow && typeof layer.shadow === "object") {
+    const ox = Number(layer.shadow.offsetX ?? 0);
+    const oy = Number(layer.shadow.offsetY ?? 4);
+    const bl = Math.max(0, Number(layer.shadow.blur ?? 8));
+    const col = String(layer.shadow.color || "rgba(0,0,0,0.22)");
+    img.style.filter = `drop-shadow(${ox}px ${oy}px ${bl}px ${col})`;
+  }
+  img.addEventListener("mouseenter", () => setHover(layer.id));
+  img.addEventListener("mouseleave", () => setHover(null));
+  img.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleSelect(layer.id);
+  });
+  stage.insertBefore(img, origOverlayImg);
+  imgById.set(layer.id, img);
+}
+
+// Build optional texts[] overlay
+const textLayer = document.createElement("div");
+textLayer.style.position = "absolute";
+textLayer.style.inset = "0";
+textLayer.style.zIndex = "9000";
+textLayer.style.pointerEvents = "none";
+for (const t of (layoutData.texts || [])) {
+  const el = document.createElement("div");
+  el.className = "text-node";
+  el.textContent = t.text || "";
+  const isCentered = (t.centerX != null && t.centerY != null);
+  const px = isCentered ? t.centerX : (t.x ?? 0);
+  const py = isCentered ? t.centerY : (t.y ?? 0);
+  el.style.left = px + "px";
+  el.style.top = py + "px";
+  if (isCentered) {
+    el.style.transform = "translate(-50%, -50%)";
+  }
+  el.style.fontSize = (t.fontSize || t.font_size || 36) + "px";
+  el.style.color = t.color || t.fill || "#FFFFFF";
+  const sw = t.strokeWidth || t.stroke_width || 0;
+  if (sw > 0) {
+    el.style.webkitTextStroke = `${sw}px ${t.strokeColor || t.stroke_color || t.stroke || "#000000"}`;
+    el.style.paintOrder = "stroke fill";
+  }
+  textLayer.appendChild(el);
+}
+stage.insertBefore(textLayer, origOverlayImg);
+
+// Build shared_ref outline boxes on both Original & Rebuilt stages
+function renderSharedOutlines() {
+  origSharedOutlines.innerHTML = "";
+  rebuiltSharedOutlines.innerHTML = "";
+  for (const layer of sortedLayers) {
+    if (!layer.shared_ref) continue;
+    const cb = cbById.get(layer.id);
+    if (cb && !cb.checked) continue;
+    for (const container of [origSharedOutlines, rebuiltSharedOutlines]) {
+      const box = document.createElement("div");
+      box.className = "shared-outline-box";
+      box.style.left = layer.x + "px";
+      box.style.top = layer.y + "px";
+      box.style.width = layer.width + "px";
+      box.style.height = layer.height + "px";
+      const tag = document.createElement("div");
+      tag.className = "shared-outline-tag";
+      tag.textContent = layer.shared_ref;
+      box.appendChild(tag);
+      container.appendChild(box);
+    }
+  }
+  origSharedOutlines.classList.toggle("visible", showSharedOutlines);
+  rebuiltSharedOutlines.classList.toggle("visible", showSharedOutlines);
+}
+
+// Sidebar shows top-most layer first
+for (const layer of [...sortedLayers].reverse()) {
+  const row = document.createElement("div");
+  row.className = "layer-item" + (layer.shared_ref ? " is-shared" : "");
+  row.dataset.id = layer.id;
+
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.checked = true;
+  cb.addEventListener("click", (e) => e.stopPropagation());
+  cb.addEventListener("change", () => {
+    const img = imgById.get(layer.id);
+    if (img) img.style.display = cb.checked ? "block" : "none";
+    row.classList.toggle("hidden-layer", !cb.checked);
+    if (showSharedOutlines) renderSharedOutlines();
+  });
+  row.appendChild(cb);
+  cbById.set(layer.id, cb);
+
+  const thumb = document.createElement("div");
+  thumb.className = "layer-thumb";
+  const timg = document.createElement("img");
+  timg.src = layer.previewSrc;
+  timg.alt = "";
+  thumb.appendChild(timg);
+  row.appendChild(thumb);
+
+  const z = document.createElement("span");
+  z.className = "z";
+  z.textContent = "z" + layer.zIndex;
+  row.appendChild(z);
+
+  const nm = document.createElement("span");
+  nm.className = "name";
+  nm.textContent = layer.id;
+  nm.title = layer.file || layer.previewSrc;
+  row.appendChild(nm);
+
+  if (layer.shared_ref) {
+    const badge = document.createElement("span");
+    badge.className = "shared-tag";
+    badge.textContent = "公共";
+    badge.title = "shared_ref: " + layer.shared_ref;
+    row.appendChild(badge);
+  }
+
+  const dm = document.createElement("span");
+  dm.className = "dim";
+  dm.textContent = `${layer.width}×${layer.height}`;
+  row.appendChild(dm);
+
+  row.addEventListener("mouseenter", () => setHover(layer.id));
+  row.addEventListener("mouseleave", () => setHover(null));
+  row.addEventListener("click", () => toggleSelect(layer.id));
+  layerList.appendChild(row);
+  rowById.set(layer.id, row);
+}
+
+// Manifest modal table
+const manifestTbody = document.getElementById("manifestTbody");
+for (const layer of sortedLayers) {
+  const tr = document.createElement("tr");
+  tr.innerHTML =
+    `<td>z${layer.zIndex}</td>` +
+    `<td>${escHtml(layer.id)}</td>` +
+    `<td style="color:#a5f3fc;">${escHtml(layer.file || layer.previewSrc)}</td>` +
+    `<td>${layer.width}×${layer.height}</td>` +
+    `<td>${layer.shared_ref ? `<span class="shared-tag">${escHtml(layer.shared_ref)}</span>` : `<span class="unique-tag">页面独有</span>`}</td>`;
+  manifestTbody.appendChild(tr);
+}
+
+function inspectLayer(layer) {
+  if (!layer) {
+    inspector.innerHTML = '<div class="insp-empty">悬停或点击图层查看散图路径、shared_ref 归属与 Unity / Cocos 坐标换算值</div>';
+    return;
+  }
+  const cx = layer.centerX ?? (layer.x + layer.width / 2);
+  const cy = layer.centerY ?? (layer.y + layer.height / 2);
+  const ax = +(cx - W / 2).toFixed(2);
+  const ay = +(H / 2 - cy).toFixed(2);
+  const sharedBadge = layer.shared_ref
+    ? `<span class="shared-tag">shared_ref: ${escHtml(layer.shared_ref)}</span>`
+    : `<span class="unique-tag">页面独有 Unique</span>`;
+  const sliceTxt = layer.slice && layer.slice.type
+    ? ` &nbsp;|&nbsp; <span class="k">Slice:</span> ${escHtml(layer.slice.type)}${layer.slice.margins ? ` [${layer.slice.margins.join(",")}]` : ""}`
+    : "";
+  inspector.innerHTML =
+    `<div class="insp-top">` +
+      `<div class="insp-thumb"><img src="${escHtml(layer.previewSrc)}" alt="" /></div>` +
+      `<div style="min-width:0;flex:1;">` +
+        `<div class="insp-title">${escHtml(layer.id)} <span style="color:#7dd3fc;font-family:monospace;font-size:11px;">(z=${layer.zIndex})</span></div>` +
+        `<div style="margin-top:3px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${sharedBadge}</div>` +
+      `</div>` +
+    `</div>` +
+    `<div class="insp-grid">` +
+      `<div><span class="k">散图路径:</span> <span class="insp-path">${escHtml(layer.file || layer.previewSrc)}</span></div>` +
+      `<div><span class="k">BBox:</span> [${layer.x}, ${layer.y}, ${layer.width}, ${layer.height}]${sliceTxt}</div>` +
+      `<div><span class="k">Unity / Cocos:</span> anchored=(${ax}, ${ay}), sizeDelta=(${layer.width}, ${layer.height})</div>` +
+    `</div>`;
+}
+
+function updateSyncBbox(layer) {
+  const targets = [
+    [origSyncBbox, origSyncLabel],
+    [rebuiltSyncBbox, rebuiltSyncLabel],
+  ];
+  if (!layer) {
+    for (const [box] of targets) box.style.display = "none";
+    return;
+  }
+  const isShared = Boolean(layer.shared_ref);
+  const labelText = `${layer.id} (z${layer.zIndex}) · ${layer.width}×${layer.height}` + (isShared ? ` · ${layer.shared_ref}` : "");
+  const labelInside = layer.y < 36;
+  for (const [box, lbl] of targets) {
+    box.style.display = "block";
+    box.style.left = layer.x + "px";
+    box.style.top = layer.y + "px";
+    box.style.width = layer.width + "px";
+    box.style.height = layer.height + "px";
+    box.classList.toggle("is-shared", isShared);
+    box.classList.toggle("label-inside", labelInside);
+    lbl.textContent = labelText;
+  }
+}
+
+function refreshHighlight() {
+  const activeId = hoveredId || selectedId;
+  for (const [id, row] of rowById.entries()) {
+    row.classList.toggle("hovered", id === hoveredId);
+    row.classList.toggle("selected", id === selectedId);
+  }
+  const layer = activeId ? sortedLayers.find(l => l.id === activeId) : null;
+  updateSyncBbox(layer);
+  inspectLayer(layer);
+}
+
+function setHover(id) {
+  hoveredId = id;
+  refreshHighlight();
+}
+
+function toggleSelect(id) {
+  selectedId = (selectedId === id) ? null : id;
+  refreshHighlight();
+}
+
+// Hit-testing on Original canvas so hovering/clicking left Original canvas also syncs both canvases!
+function hitTestAtCanvasPoint(cx, cy) {
+  for (let i = sortedLayers.length - 1; i >= 0; i--) {
+    const l = sortedLayers[i];
+    const cb = cbById.get(l.id);
+    if (cb && !cb.checked) continue;
+    if (cx >= l.x && cx <= l.x + l.width && cy >= l.y && cy <= l.y + l.height) {
+      return l.id;
+    }
+  }
+  return null;
+}
+
+origSlot.addEventListener("mousemove", (e) => {
+  const rect = origSlot.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) / currentScale;
+  const cy = (e.clientY - rect.top) / currentScale;
+  setHover(hitTestAtCanvasPoint(cx, cy));
+});
+origSlot.addEventListener("mouseleave", () => setHover(null));
+origSlot.addEventListener("click", (e) => {
+  const rect = origSlot.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) / currentScale;
+  const cy = (e.clientY - rect.top) / currentScale;
+  const hit = hitTestAtCanvasPoint(cx, cy);
+  if (hit) toggleSelect(hit);
+});
+
+viewport.addEventListener("click", (e) => {
+  if (e.target === viewport || e.target === stagesRow) {
+    selectedId = null;
+    refreshHighlight();
+  }
+});
+
+function setOrigOpacity(pct) {
+  overlayPct = Math.max(0, Math.min(100, Math.round(pct)));
+  slider.value = String(overlayPct);
+  origVal.textContent = overlayPct + "%";
+  origOverlayImg.style.opacity = String(overlayPct / 100);
+  if (currentMode === "overlay") {
+    document.getElementById("rebuiltCaptionTitle").innerHTML = `<b>叠加对比 Overlay</b> (原图 ${overlayPct}%)`;
+  }
+}
+
+function setCurtainPos(pct) {
+  curtainPct = Math.max(0, Math.min(100, Math.round(pct * 10) / 10));
+  curtainSlider.value = String(Math.round(curtainPct));
+  curtainVal.textContent = Math.round(curtainPct) + "%";
+  const rightInset = (100 - curtainPct).toFixed(2);
+  curtainOrigImg.style.clipPath = `inset(0 ${rightInset}% 0 0)`;
+  curtainDivider.style.left = curtainPct + "%";
+  if (currentMode === "curtain") {
+    document.getElementById("rebuiltCaptionTitle").innerHTML =
+      `<b>卷帘对比 Split Curtain</b> (左原图 ${Math.round(curtainPct)}% | 右拼装 ${100 - Math.round(curtainPct)}%)`;
+  }
+}
+
+function setMode(mode) {
+  if (!origImageUrl && mode !== "overlay") mode = "overlay";
+  currentMode = mode;
+  document.querySelectorAll("#modeSeg button").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.mode === mode);
+  });
+  document.getElementById("barSide").classList.toggle("hidden", mode !== "side-by-side");
+  document.getElementById("barOverlay").classList.toggle("hidden", mode !== "overlay");
+  document.getElementById("barCurtain").classList.toggle("hidden", mode !== "curtain");
+
+  origPanel.classList.toggle("hidden", mode !== "side-by-side");
+  origOverlayImg.style.display = (mode === "overlay" && origImageUrl) ? "block" : "none";
+  curtainOrigImg.style.display = (mode === "curtain" && origImageUrl) ? "block" : "none";
+  curtainUi.classList.toggle("visible", mode === "curtain" && Boolean(origImageUrl));
+
+  if (mode === "side-by-side") {
+    document.getElementById("rebuiltCaptionTitle").innerHTML = "<b>实时散图拼装 Live Loose PNGs</b>";
+  } else if (mode === "overlay") {
+    setOrigOpacity(overlayPct);
+  } else if (mode === "curtain") {
+    setCurtainPos(curtainPct);
+  }
+  applyScale();
+}
+
+function applyScale() {
+  const vw = Math.max(240, viewport.clientWidth - 36);
+  const vh = Math.max(240, viewport.clientHeight - 64);
+  if (zoomMode === "fit") {
+    const cols = currentMode === "side-by-side" ? 2 : 1;
+    const availW = cols === 2 ? (vw - 22) / 2 : vw;
+    currentScale = Math.max(0.1, Math.min(1, availW / W, vh / H));
+  } else {
+    currentScale = Number(zoomMode) || 1;
+  }
+  const slotW = Math.round(W * currentScale);
+  const slotH = Math.round(H * currentScale);
+  for (const slot of [origSlot, rebuiltSlot]) {
+    slot.style.width = slotW + "px";
+    slot.style.height = slotH + "px";
+  }
+  origStage.style.transform = `scale(${currentScale.toFixed(5)})`;
+  stage.style.transform = `scale(${currentScale.toFixed(5)})`;
+  stagesRow.style.setProperty("--inv-scale", (1 / currentScale).toFixed(4));
+  document.getElementById("zoomLabel").textContent = Math.round(currentScale * 100) + "%";
+}
+
+// Dragging curtain handle
+let draggingCurtain = false;
+function updateCurtainFromClientX(clientX) {
+  const rect = rebuiltSlot.getBoundingClientRect();
+  if (rect.width <= 0) return;
+  const pct = ((clientX - rect.left) / rect.width) * 100;
+  setCurtainPos(pct);
+}
+curtainDivider.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  draggingCurtain = true;
+  if (curtainDivider.setPointerCapture) curtainDivider.setPointerCapture(e.pointerId);
+});
+window.addEventListener("pointermove", (e) => {
+  if (!draggingCurtain) return;
+  updateCurtainFromClientX(e.clientX);
+});
+window.addEventListener("pointerup", () => { draggingCurtain = false; });
+
+document.querySelectorAll("#modeSeg button").forEach(btn => {
+  btn.addEventListener("click", () => setMode(btn.dataset.mode));
+});
+document.querySelectorAll(".zoom-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".zoom-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    zoomMode = btn.dataset.zoom;
+    applyScale();
+  });
+});
+document.querySelectorAll(".bg-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".bg-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentBg = btn.dataset.bg;
+    stage.className = "stage " + currentBg;
+  });
+});
+
+slider.addEventListener("input", () => setOrigOpacity(Number(slider.value)));
+document.getElementById("btnOrig0").onclick = () => setOrigOpacity(0);
+document.getElementById("btnOrig50").onclick = () => setOrigOpacity(50);
+document.getElementById("btnOrig100").onclick = () => setOrigOpacity(100);
+
+curtainSlider.addEventListener("input", () => setCurtainPos(Number(curtainSlider.value)));
+document.getElementById("btnCurtain0").onclick = () => setCurtainPos(0);
+document.getElementById("btnCurtain50").onclick = () => setCurtainPos(50);
+document.getElementById("btnCurtain100").onclick = () => setCurtainPos(100);
+
+document.getElementById("btnAllOn").onclick = () => {
+  cbById.forEach(cb => { cb.checked = true; cb.dispatchEvent(new Event("change")); });
+};
+document.getElementById("btnAllOff").onclick = () => {
+  cbById.forEach(cb => { cb.checked = false; cb.dispatchEvent(new Event("change")); });
+};
+const btnTexts = document.getElementById("btnTexts");
+btnTexts.onclick = () => {
+  const on = !btnTexts.classList.contains("active");
+  btnTexts.classList.toggle("active", on);
+  textLayer.style.display = on ? "block" : "none";
+};
+const btnSharedOutline = document.getElementById("btnSharedOutline");
+btnSharedOutline.onclick = () => {
+  showSharedOutlines = !showSharedOutlines;
+  btnSharedOutline.classList.toggle("active", showSharedOutlines);
+  renderSharedOutlines();
+};
+
+document.getElementById("layerFilter").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  for (const layer of sortedLayers) {
+    const row = rowById.get(layer.id);
+    if (!row) continue;
+    const hay = `${layer.id} ${layer.file || ""} ${layer.shared_ref || ""}`.toLowerCase();
+    row.style.display = (!q || hay.includes(q)) ? "flex" : "none";
+  }
+});
+
+const manifestModal = document.getElementById("manifestModal");
+document.getElementById("btnManifest").onclick = () => manifestModal.classList.add("open");
+document.getElementById("btnCloseManifest").onclick = () => manifestModal.classList.remove("open");
+manifestModal.addEventListener("click", (e) => { if (e.target === manifestModal) manifestModal.classList.remove("open"); });
+document.getElementById("btnCopyManifest").onclick = () => {
+  const lines = sortedLayers.map(l => `z${l.zIndex}\t${l.id}\t${l.file || l.previewSrc}\t${l.width}x${l.height}\t${l.shared_ref || "unique"}`).join("\n");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(lines);
+  }
+};
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    manifestModal.classList.remove("open");
+    selectedId = null;
+    refreshHighlight();
+  }
+});
+window.addEventListener("resize", applyScale);
+
+renderSharedOutlines();
+setMode(currentMode);
+</script>
+</body>
+</html>

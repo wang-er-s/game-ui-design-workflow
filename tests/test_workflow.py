@@ -224,3 +224,116 @@ class WorkflowTests(unittest.TestCase):
         with ZipFile(package, "a") as archive:
             archive.writestr("version.txt", "changed")
         self.assertEqual(workflow(self.project)["next"]["step"], "delivery")
+
+    def test_direct_layer_split_single_page_with_reusable_components_skips_shared_review(self) -> None:
+        (self.project / "sprite-regions.json").unlink()
+        self.write("contracts/component-contract.yaml", {"components": [
+            {"id": "btn_green", "reusable": True},
+            {"id": "icon_video", "reusable": True},
+        ]})
+        layer_path = self.project / "layers_1to1" / "01_bg.png"
+        layer_path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (24, 20), "blue").save(layer_path)
+        self.write("layout.json", {
+            "schema_version": 3,
+            "screen_id": "home",
+            "canvas": {"width": 24, "height": 20},
+            "coordinateOrigin": "top-left",
+            "source": "home.png",
+            "layers": [{"zIndex": 0, "id": "bg", "file": "layers_1to1/01_bg.png", "x": 0, "y": 0, "width": 24, "height": 20}],
+        })
+        status = workflow(self.project)
+        self.assertEqual(status["pages"]["home"]["step"], "direct-layer-split")
+        self.assertEqual(status["shared"]["state"], "complete")
+        self.assertEqual(status["next"]["step"], "prepare-delivery")
+
+    def test_multipage_direct_layer_split_per_page_layouts_shared_library_and_index(self) -> None:
+        (self.project / "sprite-regions.json").unlink()
+        # Add a second screen `shop` alongside `home`.
+        shop_source = self.project / "shop.png"
+        Image.new("RGBA", (24, 20), "green").save(shop_source)
+        shop_page = dict(
+            id="page-shop", kind="page", screen_id="shop", status="approved",
+            approved=True, path="shop.png", source_type="user-supplied",
+            provenance="Uploaded shop page", dimensions=[24, 20], sha256=file_digest(shop_source),
+        )
+        self.assets.append(shop_page)
+        self.save_assets()
+        self.write("contracts/screen-contract.yaml", {"screens": [{"id": "home"}, {"id": "shop"}]})
+        self.write("contracts/component-contract.yaml", {"components": [{"id": "shared_btn", "reusable": True}]})
+        for gate in ("page-selection", "page-final"):
+            self.approve(gate, "shop", asset=shop_page["id"], asset_sha256=shop_page["sha256"])
+
+        # Shared layer directory + asset-library.json (Direct Layer Split mode, no legacy shared-review/).
+        shared_png = self.project / "assets" / "shared" / "layers" / "shared_btn.png"
+        shared_png.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (10, 6), (20, 200, 50, 255)).save(shared_png)
+        from asset_library import build_library_from_shared_dir  # noqa: E402
+        build_library_from_shared_dir(self.project / "contracts" / "asset-library.json", shared_png.parent)
+
+        # 1. A root layout.json for `home` MUST NOT mark `shop` complete!
+        root_bg = self.project / "layers_1to1" / "bg.png"
+        root_bg.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (24, 20), "red").save(root_bg)
+        self.write("layout.json", {
+            "schema_version": 3,
+            "screen_id": "home",
+            "canvas": {"width": 24, "height": 20},
+            "coordinateOrigin": "top-left",
+            "source": "home.png",
+            "layers": [{"zIndex": 0, "id": "bg", "file": "layers_1to1/bg.png", "x": 0, "y": 0, "width": 24, "height": 20}],
+        })
+        partial = workflow(self.project)
+        self.assertEqual(partial["pages"]["home"]["state"], "complete")
+        self.assertEqual(partial["pages"]["shop"]["state"], "needs-agent")
+        self.assertEqual(partial["pages"]["shop"]["step"], "direct-layer-split")
+        (self.project / "layout.json").unlink()
+
+        # 2. Per-page pages/<screen_id>/layout.json + layers_1to1/ marks each page complete (never review-regions).
+        for pid, src_name, color in (("home", "home.png", "red"), ("shop", "shop.png", "green")):
+            p1to1 = self.project / "pages" / pid / "layers_1to1"
+            p1to1.mkdir(parents=True, exist_ok=True)
+            Image.new("RGB", (24, 20), color).save(p1to1 / "01_bg.png")
+            Image.new("RGBA", (10, 6), (20, 200, 50, 255)).save(p1to1 / "02_btn.png")
+            self.write(f"pages/{pid}/layout.json", {
+                "schema_version": 3,
+                "screen_id": pid,
+                "canvas": {"width": 24, "height": 20},
+                "coordinateOrigin": "top-left",
+                "source": src_name,
+                "layers": [
+                    {"zIndex": 0, "id": "bg", "file": f"pages/{pid}/layers_1to1/01_bg.png", "x": 0, "y": 0, "width": 24, "height": 20},
+                    {"zIndex": 10, "id": "btn", "file": f"pages/{pid}/layers_1to1/02_btn.png", "shared_ref": "shared_btn", "x": 7, "y": 7, "width": 10, "height": 6},
+                ],
+            })
+
+        # Before root multi-page index layout.json exists, both pages & shared are complete, delivery reports 2/2 layouts.
+        status = workflow(self.project)
+        self.assertEqual(status["pages"]["home"]["step"], "direct-layer-split")
+        self.assertEqual(status["pages"]["shop"]["step"], "direct-layer-split")
+        self.assertEqual(status["shared"]["state"], "complete")
+        self.assertEqual(status["shared"]["shared_count"], 1)
+        self.assertEqual(status["next"]["step"], "prepare-delivery")
+        self.assertEqual(status["next"]["complete_layouts"], 2)
+        self.assertEqual(status["next"]["total_pages"], 2)
+
+        # 3. With a multi-page v3 layout index + candidate ZIP, workflow advances cleanly to user delivery approval!
+        index_layout = {
+            "schema_version": 3,
+            "coordinateOrigin": "top-left",
+            "pages": [
+                {"page_id": "home", "layout_path": "pages/home/layout.json", "source": "home.png"},
+                {"page_id": "shop", "layout_path": "pages/shop/layout.json", "source": "shop.png"},
+            ],
+        }
+        self.write("layout.json", index_layout)
+        package = self.project / "delivery.zip"
+        with ZipFile(package, "w") as archive:
+            archive.write(self.project / "layout.json", "layout.json")
+        self.assets.append(dict(id="pkg-all", kind="package", screen_id="shared", status="generated", path=package.name))
+        self.save_assets()
+
+        ready = workflow(self.project)["next"]
+        self.assertEqual((ready["state"], ready["step"]), ("needs-user", "delivery"))
+        snap = ready["snapshots"][0]
+        self.assertEqual((snap["layout_sha256"], snap["images_sha256"]), layout_snapshot(self.project, index_layout))

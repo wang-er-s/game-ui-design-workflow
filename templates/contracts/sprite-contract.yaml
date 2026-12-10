@@ -1,5 +1,7 @@
 schema_version: 1
 project_id: "{{PROJECT_ID}}"
+# Optional / Legacy: only required when using sprite-sheet slicing mode (split_sprite_sheet.py).
+# Direct layer-splitting projects use layers/, layers_1to1/, and layout.json instead.
 status: draft
 pack_id: ui-components
 text_policy: remove-all
@@ -13,7 +15,8 @@ detection:
   background_tolerance: 24
   connect_gap: 2
   min_area: 64
-  padding: 4
+  # Use padding: 0 for 1:1 reconstruction; use 4+ only for loose sprite sheets or atlas packing.
+  padding: 0
 output:
   items_dir: assets/sprites/ui-components/items
   manifest_path: assets/sprites/ui-components/items/sprite-manifest.yaml

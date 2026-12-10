@@ -15,6 +15,7 @@ spec.loader.exec_module(gallery)
 SOURCE = ROOT / "specs/bridge-tails-island-hop/assets/pages/home-concept-b-v1.png"
 
 
+@unittest.skipUnless(SOURCE.is_file(), "local experiment source image is absent")
 class GalleryTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

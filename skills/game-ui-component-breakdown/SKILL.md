@@ -1,29 +1,13 @@
 ---
 name: game-ui-component-breakdown
-description: Breaks approved game UI pages into reviewed reference crops, regenerates small components together on reference-based sheets and large components or backgrounds individually, then prepares final slicing and PNG delivery.
+description: Directly splits approved game UI pages into clean opaque backgrounds and isolated transparent PNG layers using AI image editing, extracts crisp mattes with pad=0 tight cropping, measures 1px coordinates, exports dual layers/ + layers_1to1/ + layout.json, and generates triple visual verification (side-by-side, zoomed crops, offline HTML preview).
 ---
 
-# 游戏 UI 组件拆解
+# 游戏 UI 组件拆解（直接拆图层与 1:1 还原）
 
-先框选并裁出参考切片。小图按组重生成素材板再裁切，大图单独重生。
+将已批准的游戏 UI 原图直接拆分为**纯净场景底图 + 独立透明图层**，按原图坐标与尺寸 **1:1 像素级还原拼接**，输出高清资产、1:1 切图、`layout.json` 及离线可验收 HTML。
 
-本阶段先读取素材归属、固定提示词入口和视觉验收流程。修复记录写回项目。[素材修复与整页预览规则](references/restoration-workflow.md)
-
-## 保真分支与独立审查
-
-用户要求重组尽量还原原图时，先读取[保真研究与审查层](../../docs/RECONSTRUCTION_FIDELITY.zh-CN.md)。本分支优先于下文的默认整件重绘、大致比例和最终 PNG 底部居中规则：
-
-1. 冻结原图、组件 ID/state、主体范围、效果范围、裁剪范围与原页坐标；先验证原像素裁片往返，遗漏区域必须显式保留。此基线不等于得到透明可复用素材。
-2. 先区分固定页面复原和可换底透明资产。固定页面可保留原像素、只修缺失区；若要求组件独立移动或换底，只有已验证干净的分层资产可直接复用。只有合成截图时，规则底板优先程序绘制，普通文字保留为独立文本与排版数据，复杂图标可参考原图生成真实 RGBA；必须报告造型差异，不能用原图裁片或零差异往返冒充透明资产。需要生图时走固定入口，用 `background` 与蒙版限定局部背景修复范围，用 `component` 生成独立组件。生成返回先校验实际尺寸与 Alpha，再按主体回映射，保留 API 原始文件。
-3. 按 `source_body` 与 `asset_body` 做主体登记，保存实际 `rendered_body`、裁边偏移和效果边距；不拿 PNG 外框或素材板格子当主体。等比后仍不符合比例的组件退回，不强行拉伸。
-4. 增加独立审查步骤：程序检查尺寸、主体偏差和保护区，视觉检查形状、材质、深浅底边缘、归属、缺件、重复和接缝。运行 `scripts/reconstruction_review.py` 保存哈希、对比、叠加和差异图。退出码 0 只代表程序通过，视觉仍待审查；失败不得登记为最终通过。
-5. 审查结论绑定输入哈希，素材或布局变化后重审。失败只退回受影响组件，保留最后通过版本；生产记录写回项目任务与来源链，不用实验结论代替用户验收。
-6. 方法测试必须从全新目录和独立依赖环境开始，只读取冻结原图与固定标注，重新切割、生图、组装、审查。固定代码、依赖、参数和来源哈希；旧生成素材不作新测试输入，也不通过反复修改同一输出获得通过。失败保留原始证据，下一次测试另开环境。
-
-透明组件的实测参考见 [HTML 重组实验](../../experiments/transparent-reconstruction/README.md)。至少验证关闭所有前景后的空背景、道具内部图标单独显示、深浅与高饱和度底色、下载 PNG 与清单一致，以及实时重组与独立渲染一致。整页平均像素误差不能换算成视觉相似度。
-
-普通文字不作为 PNG 素材重生，也不计入图形保真误差。先标注原图文字及其描边、阴影范围，保存排除掩膜，再计算组件区域内的图形误差，避免大面积未改背景稀释结果。HTML 可开关显示原生排版文字，仅用于布局验证；文字内容、字体和排版单独验收。只有明确纳入美术资产的 Logo／艺术字例外。
-多页复测参考见 [不含文字的三页实验](../../experiments/multi-page-transparent/README.md)，覆盖 HUD、双角色、设置弹窗与失败结算；普通文字与图形层分别登记。
+默认执行 [直接拆图层与 1:1 还原拼接规范](references/direct-layer-splitting.md) 的 6 步流程；不再要求先做人工网页框选、两轮雪碧图裁切或本机 Patchy 修整。需要局部蒙版修补或处理已有雪碧图时，见文末“可选/旧版模式”。
 
 ## 前置门禁
 
@@ -33,137 +17,112 @@ description: Breaks approved game UI pages into reviewed reference crops, regene
 - `contracts/screen-contract.yaml`
 - `contracts/component-contract.yaml`
 - `contracts/asset-manifest.yaml`
-- 已批准页面视觉稿
+- 已批准源页面原图
 
-源页面可以是用户提供并明确指定的原图，也可以是依据画风与线稿／线框图生成、经用户选稿并验收的页面。两种入口均要求对应 manifest 条目为 `approved: true`，且 `contracts/approvals.yaml` 已有该页的 `page-final`；原图入口按[总控的确认记录](../game-ui-workflow/SKILL.md#确认记录)复用用户授权，不强迫重新生成或重复批准源图。生成入口未选稿、未验收时不得直接拆解。
+源页面可以是用户明确指定用于拆解/还原的原图，也可以是经生成入口选稿并验收的页面。两种入口均要求对应 manifest 条目 `approved: true`，且 `contracts/approvals.yaml` 已有该页的 `page-final`（原图入口按总控复用用户明确授权，不强迫重新生成）。
 
-## 公共素材
+## 分类与图层顺序
 
-公共素材是多个页面共用的元素（按钮底板、货币图标、关闭按钮、导航等）。清单在约束登记时从全部原图或线框列出；生成入口前期只做页面生图参考板，最终素材在全部页面选区人工审核、初切之后统一制作，两种入口共用这一步。时机见总控；这里说明怎么做。
+按从底到顶（`zIndex` 从小到大）规划图层清单：
 
-### 身份、状态与跨页实例
+- `background`：整图纯净场景底图（不透明，移除角色与全部 UI，是后续 `|原图 - 纯背景|` 1px 测量的“黄金基准图”）；需要动效或视差时再拆 `纯远景` + `前景透明层`。
+- `character`：独立角色、NPC、宠物、立绘（透明 PNG）。
+- `decoration`：独立主 Logo（固定美术字）、角标、光效、底座（注意不要把下方的独立状态标签粘在 Logo 里）。
+- `container`：卡片底框、弹窗面板、资源条胶囊、Banner 底框（透明 PNG，**必须去动态文字**）。
+- `control`：按钮底板（透明 PNG，**必须去动态文字**；纯图形按钮如设置齿轮/关闭叉号整体保留）。
+- `icon`：顶部 HUD 图标、卡片内大图标、按钮小图标、属性徽章（视觉细节敏感的图标应直接从参考原图逐个独立提取，不要强行打包引发画风漂移；仅极简单、完全同风格的微小徽章才按需宽幅大间距并排后拆分）。
 
-- 先对照全部输入页判断组件身份、造型、材质和状态，再决定共用。相同用途不等于同一素材；明确不同的造型或状态保留变体，不为提高复用率强行合并。没有公共元素时记录判断，不强造公共库。
-- 同一组件、状态和版本只制作一份最终资源，使用稳定 ID 与唯一文件路径；各页通过 `library_ref`／`resource_id` 引用，位置、尺寸和层级留在各自实例。沿用组件契约、manifest、`placements` 和 `layout.json`，不另造平行的跨页映射表。
-- 尺寸不同不必重画同一底板：有可靠切线且不会破坏圆角、描边或纹理时可用九宫格；否则保留适用尺寸或变体。可换底素材的取得方法遵循保真分支，不把程序绘制或整件重生作为所有公共素材的强制步骤。
-- 能由同一底图加半透明覆盖层表达的变暗，优先用独立遮罩图层，叠放在需变暗的内容之上、弹窗等前景之下，不为每页复制一套暗色 PNG。无法确认未遮罩底图、或实际属于状态／材质变化时保留变体并记录限制，不盲目反推原色；使用现有资源与布局能力，不自行添加不支持的节点字段。
-- 定稿后核对全部引用页：同一资源确实指向同一文件和摘要，各实例主体落点、缩放、效果边距及遮挡关系正确。仅文件名相同或外观相似不算复用；不能只检查来源页。
+## 默认 6 步拆解与 1:1 还原流程
 
-### 公共参考板（阶段 4）
+完整参数、算法公式与 8 条避坑速查见 [direct-layer-splitting.md](references/direct-layer-splitting.md)。
 
-锚点页验收后，用代码按元素大致位置从锚点页裁出清单里的公共元素（不开审核页、不去背景）；锚点页没有的元素，以锚点页和样式契约为参考低细节合板生成一次。再用代码排成一张参考板，组件 ID 和状态标在图片外。保存在 `assets/components/shared-ref/`，文件名带版本。使用时提示词写明“只取造型、配色和材质，忽略裁片里的残边和背景”。参考板不登记为组件、不进素材库、不标 `approved`。
+### Step 1：原图分析与图层清单规划
 
-### 最终公共素材（阶段 6，全部页面初切后、重生前）
+1. 读取源图分辨率（如 `1080×1920`），按 `zIndex` 从底到顶列出完整图层清单与语义 ID（遵循 [naming-conventions.md](references/naming-conventions.md)）。
+2. 明确每个元素的文字处理：动态文案/数字一律从底板中去除，由 `layout.json` 的 `texts` 独立还原；固定美术字（如主 Logo）整体保留为图形层。
+3. 弹窗页只拆最上层弹窗、附属按钮与文字，不拆遮罩后的底页；背景可用原图或去弹窗后的暗化底图。
 
-1. **来源**：审核页里标为公共组件的那一处（各页中画得最完整、最接近参考板的实例）的参考切片，必要时同时传入来源页整图；记录来源页。不以未验收的候选页面为来源。
-2. **分组生成**。默认按素材板批量生成，按主体尺寸、宽高比、细节密度、状态数量、效果边距和工具分辨率确定分组，记录成员和尺寸依据；大件单独生成，过密或辨识不足时拆板。每项完整、互不接触，素材板尺寸不等于组件尺寸。生图前用代码核对 mapping 覆盖本批契约中每个 `reusable: true` 组件 ID 和状态，再查看参考图与映射是否逐项对应。底板、按钮底和容器等承载件各自提供图像，缺项补齐后用固定入口生成。
-3. **裁切与登记**：素材板自动检测并带 `--mapping` 裁成独立透明 PNG，逐个核对 ID／状态，必要时 Patchy 修整。在组件契约以稳定 ID、`reusable: true`、用途、状态、尺寸和真实路径登记；manifest 的 `screen_id` 填来源页，保存来源、提示词和批次（`shared-v1`…）。
-4. **检查并人工审核（停）**：先自行检查深浅底和叠回效果，再按[公共资源人工审核](references/shared-resource-review.md)制作稳定编号的原切图／生成资源对比页。默认通过，用户只标记不通过项并可添加备注；等待用户提交本批结果。只重生被标记项，保留通过项和原始切图，按原编号复审变更版本；收到真实用户决定后登记 `shared-assets`，通过的版本才入库供各页使用。页面默认值和 agent 测试不算人工批准。
-5. **无跨页引用**：审核页标为公共组件、但没有其他页引用的，按普通素材随来源页重生，不进公共批次，不必取消标记。
-6. **范围**：清单里的元素和审核页新标的公共组件一起进这一批，在组件契约登记 `reusable: true` 和来源页；来源页的素材板不再包含它们。共享头像、剪影、状态变体也有独立编号，不能只验母图。审核页左侧“公共组件”页签可查看待生成清单和引用页面。重生阶段才发现的，另起新批次制作、自检并人工对比审核；已批准的页面和素材不覆盖。
+### Step 2：两级提取（算法直抠零额度优先 + 局部裁切原位拆图）
 
-各页拆图时的复用：公共素材批次技术自检和人工对比审核通过后用 `asset_library.py` 建立 `<project>/asset-library.json`，之后每完成一页的最终裁切就把该页 manifest 加进去重建。页面里的公共素材实例、其他页面已导出或标记为公共组件的元素，经 agent 核对身份、状态和用途后设为 exclude 并以 `library_ref` 指向库中那一份，参与父背景扣除，不重复导出或生图；切图脚本把素材路径、尺寸和落点写入该页 manifest 的 `placements`，合成和交付直接读取，不再另写跨页映射。库中只收本版本人工通过的公共素材；公共素材通过不代替最终交付批准。模型画出的公共图标与素材略有差异时不新建素材，确需改变已确认状态或设计时才询问。命令和规则见切图技能的[多页面与素材库](../game-ui-sprite-sheet-splitter/SKILL.md)。
+**优先直接调用 Agent 自身内置的高保真图生图/拆图层工具**（如内置 `image-generator` / Nano Banana），禁止缺权限时静默回退到偏重绘的外部模型（委派给具备 `image-generator` 的子代理/会话）。`regenerate_asset.py` 仅作可选 CLI 封装。
 
-## 分类
+- **Tier 1 — 原图像素直抠（0 AI 调用）**：落在均匀/平滑底板内且无文字遮挡的独立图标（如开关内白图标、进度条终点旗），直接用 `scripts/matte_extract.py --crop-roi x,y,w,h --key-color auto --pad 0`（内部需保留实色块时加 `--no-holes`）直取原图像素。
+- **Tier 2 — 无损局部裁切 + 原位擦除/换底（`layer-element`，严禁居中重绘）**：需去字或脱离复杂背景时，先用 `matte_extract.py --crop-roi x,y,w,h --crop-pad 32 --crop-only` 裁出局部原图，再按 [layer-element.txt](references/regeneration-prompts/layer-element.txt) 仅传 **(a) 通用实体词 + 位置**（`场景背景`、`弹窗底板`、`按钮底板`、`资源条胶囊`、`卡片底框`、`横幅底框`、`进度条底槽`、`进度条填充`、`开关底板`、`独立图标`、`角色主体`、`艺术字标题`、`徽章标签`、`装饰元素`）与 **(b) 移除项**（严禁自编视觉形容词）：
+  - 锁死原位置、大小、圆角与边缘像素不动（原图无深色外框时严禁自动加描边）；
+  - 仅原位擦除叠压文字/子图标并按相邻像素补平；
+  - 输出原生透明 PNG，或仅将外围背景与投影替换为平坦均匀的非冲突纯色（如 `#FF00FF` / `#00FF00` / `#00FFFF`，无渐变、无阴影、无溢色）。
+- **纯净背景（`layer-bg`）**：按 [layer-bg.txt](references/regeneration-prompts/layer-bg.txt) 提供 `KEEP` 与 `REMOVE COMPLETELY` 清单（`KEEP` 优先，支持弹窗保留底层 HUD）。
+- **批量稳定性**：每批 3–5 张小批次执行；暂时性错误等 5 秒最多重试 2 次，仍失败标 `pending-generation`。
 
-- `background`：完整场景父图；按明确清单移除会独立叠回的组件与纯清理内容，保留未独立导出的底座和装饰，不能笼统清空所有看似 UI 的结构
-- `control`：主按钮、次按钮、关闭、返回、领取、导航按钮
-- `container`：卡片、文本框、弹窗底板、货币栏、进度条
-- `icon`：资源、功能、状态和导航图标
-- `character`：角色、NPC、宠物、头像
-- `decoration`：边框、角标、光效、底座、丝带和粒子
+### Step 3：自动抠图、反混合去溢色与 `pad=0` 紧贴裁切
 
-## 拆解步骤
+调用 `scripts/matte_extract.py` 处理原图局部（Tier 1）或 AI 输出图层（Tier 2）：
 
-1. 建立组件 ID、用途、状态和源页面关系；用户明确指定的目标尺寸优先，否则以技术复核的选区及其中主体的大致比例为修整基准，记录依据。
-2. 使用 `scripts/sprite_review_server.py` 与 `scripts/split_sprite_sheet.py` 准备和裁切选区：先给出大部分合理的候选框，运行 `scripts/dedupe_sprite_regions.py` 去掉同位置的重复框，再运行 `scripts/prepare_sprite_reuse.py` 临时比对裁片：确定重复素材保留一份 export，其余原位框改为 exclude 并关联 asset_ref。agent 核对相似候选、状态、主体覆盖和明显裁断，把原选区网页交给用户调整和确认；用户点击“确认完成”后才正式初切。优先覆盖完整主体、减少大块背景和相邻组件，允许少量背景或阴影，不为初切进行逐像素抠图、额外分割模型或反复修边。页面使用 `--mode alpha` 保留原像素，保存源页面、复核 JSON 和坐标。嵌套区域先裁内层，再裁外层；初切图仅用于参考。
-   弹窗页只拆最上层弹窗、附属按钮及文字，不拆遮罩后可见的 HUD 或底页。准备候选时用 `--popup-bbox X Y W H` 指定弹窗在原图中的外接框；旧草稿补 `popup_bbox` 并移除背景选区后重新审核。半透明处透出的底页也不是组件。
-3. 按尺寸、细节与工具容量分组：小组件组成参考板，大组件和背景单独生成。记录每项 ID、状态、顺序、复核选区及尺寸依据。选区含明显留白时粗略标记主体范围即可，不把整张裁片或素材板格子的比例当作主体比例。
-4. 用 `regenerate_asset.py` 传入实际参考切片或素材板；组件与素材板默认同时传入对应的已确认原页面，目标放首位。固定模板和参考图统一负责图片效果；agent 只用可重复的 `--remove` 描述剔除内容，用 `--keep` 描述本次生成／保留的目标、结构及需补全的部位，只写对象、文字和位置，不追加配色、材质、光向、高光、立体感、倒角、厚边、阴影强度或渲染方式等效果要求。背景按初切图的扣除区域补全，需要限定局部修复范围时附已复核蒙版。脚本按 `component`、`sheet`、`background` 原样读取模板，再追加本次内容清单；只有用户明确给出该素材的反馈时，才另用 `--user-feedback` 原样引用，agent 不扩写或自拟反馈。[固定素材重生提示词](references/restoration-workflow.md#2-固定素材重生提示词)
-5. 保存参考板、映射、实际发送的提示词、重生原图、实际尺寸和版本来源。通过 `--prompt-record` 将每次提示词保存到 `prompts/components/` 下独立的版本文件。按组件记录尺寸、归属和验收要求；素材板画布尺寸单独登记。
-6. 重生素材板默认自动检测并带 `--mapping` 裁出组件：mapping 条目数与检测数不一致时脚本会报错，裁出后逐个看切片核对 ID／状态。数量不符、元素粘连或被拆散时，由 agent 修正检测、映射或选区，并按总控规则有限重试；必要时回到去重、复用比对和技术复核，不默认转交用户画框。最终切图使用 `--trim-transparent --padding 4`：只移除四周整行／整列 Alpha=0 的留白，再在输出四边各补 4 px 透明 padding；内部透明洞和任何 Alpha>0 的像素均保留。默认不填写 mapping 的 `target_size`。再用本机 Patchy 做必要的小幅修整（调用方式见[修复规则](references/restoration-workflow.md)第 6 节）：图标等比缩放；规则按钮保留两端圆角与边框，仅在比例明显偏离时调整中段。以复核选区和主体的大致比例或用户明确规格为依据；无需为轻微差异反复生成或精修。保留生图原图、修改后文件及变换记录；Patchy 不可用时标记待处理，不用图像处理脚本代替。
-   透明裁边与补 padding 在最终 PNG 入库、布局定位及九宫格切线确认前完成；Patchy 若再次改变透明画布，保存后重做此步骤。原生成图与初切参考不覆盖。已有布局或九宫格的素材若需重裁，另存版本并同步重算落点和边距，不能仅替换同名 PNG。
-7. 将修整结果按原坐标叠回页面快速检查，整体大小、位置和外形接近、无明显裁断或变形即可；同组件各状态以视觉稳定为准，不默认要求 Alpha 逐像素一致或严格 IoU。逐项核对 ID/state（normal／disabled 不得统一 default），登记最终实际尺寸、更新清单和 `tasks.md`。用户要求精确对齐时再提高标准。
-8. 全部页面拆分后，按[素材拼接审核](references/layout-review.md)生成 v2 layout-draft.json：agent 先还原文字并组织语义命名的 GameObject 层级，包含空分组、parent_id、九点锚点和公共资源／九宫格配置。运行 scripts/layout_review_server.py 展示原图锁定叠加、Hierarchy、Transform 和资源面板；用户可调整分组、名字、位置、尺寸、锚点、文字及共享切片。保存 layout.json，展示该版本并取得布局与图片摘要；用户一次交付验收同时覆盖布局，绑定摘要的 `delivery` 记录可直接用于引擎 JSON 导出，不要求重复点击。
+- **边界连通域泛洪（Flood-Fill）**保护主体内部相近色；默认内部纯色种子泛洪清理封闭孔洞（需保留彩色内孔时传 `--no-holes`）；
+- **1–3px 边缘 Alpha 反混合（Unmix）+ 去溢色（Despill）**消除色键晕边；
+- **铁律 `--pad 0` 紧贴裁切**（按 `alpha > 16` 外接矩形），支持 `--crop-roi` / `--crop-pad` / `--crop-only` 与 `--split-side-by-side`。
 
-去重、复用比对、选区角色和复用位置的完整规则见[切图技能](../game-ui-sprite-sheet-splitter/SKILL.md)，这里不重复。
+### Step 4：1 像素级原图测量
 
-## 小组件素材板
+调用 `scripts/measure_layers.py` 按位置分类实测（误差控制在 ±1px，禁用单靠颜色阈值或纯 MAE 模板匹配）：
 
-素材板用于批量生图，是需要再次裁切的中间图；最终不打包 Atlas。每组数量按尺寸和工具容量决定，不硬编码。参考板有明确位置到组件 ID／状态的映射，生成图中不绘制编号、网格、标题或文字。
+- **浮在场景背景上的 UI 与角色**：`diff-bg`（`|原图 - 纯净背景|` 差分轮廓 + 水平/垂直中心线 1px 跳变扫描，保留完整深色描边、剔除柔和投影）。
+- **均匀底色容器内子控件/小图标**：`diff-container`（`|局部像素 - 容器均匀底色|` 差分 + 中心线 1px 扫描）。
+- **前景场景大物件**（如前景小岛）：`match-bg`（在 `01_bg_scene_full.png` 纯净背景上做掩码匹配，避开角色与 UI 遮挡）。
+- **阵列元素**（多张卡片、一排按钮/开关/小金币）：`check-symmetry` 校验等宽等高、等步进与左右对称。
 
-只对确认选区中 `role: export` 的项生图；`role: exclude` 不单独生成，关联了 `asset_ref` 的在各位置复用同一份素材，位置按最终素材尺寸水平居中、底部对齐重算（规则见切图技能的“仅排除与复用素材”）。生图、裁边或修尺寸后都要重算位置。
+### Step 5：真 9-Slice 双目录导出与 `layout.json`
 
-- 所有元素及其效果完整、互不接触；允许适当保留参考中的阴影、发光和半透明效果，为效果留足间距与安全边距，不跨到相邻组件。
-- 优先原生透明；失败先按重试规则处理。纯色 chroma 或不透明整图加外轮廓蒙版是独立备选方案，按修复规则说明并在已有授权范围内执行，不静默降级。
-- 生图出现缺失、顺序变化、粘连或外观漂移时修补或重生，再确认映射。
-- 背景和大组件单图重生；补全是根据可见部分合理重构，需要验收，不能保证与隐藏的原始像素完全相同。
+1. 保留双目录：`layers/`（原始高清 `pad=0` 透明图）与 `layers_1to1/`（按原图精确缩放的 1:1 切图）。
+2. **真 9-Slice 保角缩放与多尺寸复用**：在 `layout.json` 中为可拉伸底板（按钮底板、弹窗底板、卡片底框、资源条胶囊等）声明 `slice: {"type": "9-slice", "margins": [l, r, t, b]}` 或比例边距 `margins_ratio: [l, r, t, b]` 后，`scripts/rebuild_and_verify.py` 导出 `layers_1to1/` 时会自动执行**真 9-Slice 保角缩放**，避免复用按钮/面板圆角被压扁。同一公共底板/图标若在同一页面出现多种尺寸，在 `layers_1to1/` 按使用尺寸分别导出唯一文件名（如 `06` / `06b`、`13` / `13b` / `13c`），`hires_file` / `shared_ref` 指向同一高清源图。
+3. 核对所有重叠交界处的 `zIndex` 前后顺序（避免下层标签盖住上层 Logo 等反向遮挡）；悬浮按钮/弹窗如需还原原图柔和投影，保持散图 PNG 无投影，在 `layout.json` 对应层加可选 `"shadow": {"offsetX": 0, "offsetY": 6, "blur": 12, "color": "rgba(0,0,0,0.22)"}`。
+4. 编写 `layout.json`（`schema_version: 3`，左上角原点，记录 `canvas`、`source`、`layers[]` 与 `texts[]`），详见 [direct-layer-splitting.md](references/direct-layer-splitting.md#step-5双目录导出与-layoutjson-规范)。
 
-最终文件名遵循[组件语义命名规范](references/naming-conventions.md)。`element-001.png` 只允许作为检测中间结果，不能作为批准交付。
+### Step 6：自动拼接、三重可视化验收与离线 HTML 交付
 
-## 默认规则
+运行 `scripts/rebuild_and_verify.py` 自动生成 `layers_1to1/` 与全部验收产物，并逐项实际看图检查：
 
-- 除背景外使用透明背景。
-- 按钮、卡片、弹窗和标签默认不要文字，保留排版留白。普通文字交给 HTML／引擎排版，不生成为图形素材；固定 Logo、艺术字仅在组件契约明确要求时按图形单独审查。
-- 生图和拼接前读取已确认的初切清单 `text_regions`。按原图坐标匹配当前底板、背景或组件；`text-remove` 去字补纹理，后续还原为独立文本，`text-keep` 是人工确认的例外，保留原字形，不再叠加文字。将该素材的决定和位置分别通过 `--remove`、`--keep` 随参考图传给重生入口，不能把 agent 的内容清单伪装成 `--user-feedback`；验收时逐框对照。没有文字框的旧清单仍按默认规则。
-- 图形重组对比默认排除文字及其描边、阴影区域，记录排除范围与指标分母；排版位置、字号、换行另行检查。文字开关不能改变图形误差，含文字整页指标不得与无文字图形指标直接比较。
-- UI 组件允许保留符合原设计的外投影、接触阴影、发光、色晕、内部明暗、内描边和倒角；效果强度适当、轮廓清晰，不把混入的背景底色当成效果。保留效果仍须验证真实透明背景，不能据此声称已得到透明分层。
-- 图标保持同一视角、光源、描边和小尺寸识别性。
-- 角色完整无遮挡，姿态适合叠放到原布局。
-- 装饰可叠加，不带不透明矩形底。
-- 保持源页面的视觉权重；不要把次按钮生成得比主按钮更强。
-- 拉伸方式按交付需要记录；9-slice 元数据可选，不要求生成 Atlas。
+1. **`verification/comparison_side_by_side.png`**：三列并排（原图 | 纯透明 PNG 无字拼接 | 拼接 + 文字层）。
+2. **`verification/zoom_verify_*.png`**：顶部资源条、细按钮、小图标等关键区域 1:1 放大上下对照，排查 ±2px 以上偏差。
+3. **`verification/rebuilt_preview.html`（单页必交）**：从可独立编辑的模板 `templates/verification/rebuilt_preview.html` 渲染生成（支持可选 `--template <path>` 覆盖），离线单页 HTML（`layoutData` 内联写入 `<script>`，零 `fetch()` CORS 问题），内置 **3 种实时散图拼装与原图对比模式**——**`并排对比`**（左原图 / 右按 `layout.json` 实时拼装 `layers_1to1/*.png`）、**`叠加对比`**（`0%–100%` 原图透明度滑块，`50%` 无重影即像素对齐）与 **`卷帘对比`**（`0%–100%` 可拖拽分割线），并支持双画布同步悬停/点击标框、逐层开关、公共图标亮与 Unity/Cocos 坐标查看。
+4. 记录 `verification/verification_report.json` 中的程序指标及视觉检查结论到 `tasks.md`；将资产路径、SHA-256、尺寸与来源登记到 `component-contract.yaml` 与 `asset-manifest.yaml`；并在交付汇报时向用户提供**可点击的离线 HTML 预览链接**（单页 `verification/rebuilt_preview.html`，多页另见下节 `verification/all_pages_overview.html`）。
 
-## 单组件重生记录
+## 多页项目的公共素材复用、拆分粒度与总览验收台
 
-在 `prompts/components/<component-id>.md` 记录以下信息，并引用 `--prompt-record` 保存的版本文件。模型请求由固定模板、本次剔除／生成内容清单和可选的用户明确反馈原话组成；agent 不添加图片效果描述。先展示原始生成素材检查内容，再单独展示标注了文字和子组件叠加的组装效果，避免把布局内容误认为素材残留。
+跨两个及以上页面出现的共用元素（按钮底板、货币图标、关闭按钮、顶部资源条等）：
 
-```markdown
-# <组件名称>
+1. **公共图单基准源与合理拆分粒度规则**：
+   - **同类公共控件只从单基准源提取 1 份**：跨页共用的绿/橙/蓝/紫按钮、金币、视频图标、弹窗、Banner 等只选画得最清晰的一个来源页拆分 1 份高清公共图，靠真 9-Slice 全项目复用，不再为每页拆出重复近似变体。
+   - **外形真一致才合并**：若存在结构截然不同的异形变体（如纯小圆角矩形 vs 全半圆胶囊），再分拆变体；
+   - **不把内聚复合弹窗/面板过度打碎**：例如带有整体弧形顶栏、一体化四角装饰叶/花边的弹窗，应作为**一整块复合弹窗底板**直接提取，不要拆成 4 个独立 AI 生图零件导致接缝与光影失配。
+   - **视觉敏感图标直取原图**：细节或风格敏感的独立图标优先直接算法直抠或逐个原位局部提取，不强行打包进同一提示词导致风格漂移。
+2. **生成入口阶段 4（公共参考板，可选）**：锚点页验收后，用代码裁出公共元素排成参考板存入 `assets/components/shared-ref/`，仅用于保持后续页面生成风格一致，不做最终素材。
+3. **拆图层阶段一次拆分、全项目复用**：
+   - 在清单中标为 `reusable: true`，只从画得最清晰完整的来源页（或锚点页）拆分一次高清图，存入公共目录（如 `assets/shared/layers/`）并用 `scripts/asset_library.py build --from-shared-dir assets/shared/layers [--shared-manifest shared_manifest.json] --output contracts/asset-library.json` 直接建库登记（无需旧版 `sprite-manifest.yaml`）。
+   - 其余页面在 Step 2 **跳过重复生成**该公共素材；仅在 Step 4 实测它在本页的 `x, y, width, height`，在 `pages/<page-id>/layout.json` 中用 `shared_ref` 指向同一公共 ID 并声明 `slice`（`9-slice`），由 `rebuild_and_verify.py`（通过 `--shared-dir` 或 `--project` 自动定位 `assets/shared/layers/`）按真 9-Slice 保角缩放生成本页对应的 `pages/<page-id>/layers_1to1/`（同页多实例需使用唯一 `file` 名称，防止同名不同尺寸覆盖）。
+   - 能用独立半透明暗色遮罩表达弹窗变暗时，复用同一底图加遮罩层，不重复复制暗化 PNG。
+4. **多页总览离线 HTML 验收台（多页必交）**：
+   - 汇总项目根目录多页 v3 索引 `layout.json`（列出各页 `page_id` 与 `layout_path`），运行：
+     ```bash
+     python3 scripts/rebuild_and_verify.py \
+       --build-overview specs/<project-id>/layout.json \
+       --out-html specs/<project-id>/verification/all_pages_overview.html \
+       --project specs/<project-id> \
+       --shared-library specs/<project-id>/contracts/asset-library.json
+     ```
+   - 从独立可编辑模板 `templates/verification/all_pages_overview.html`（支持可选 `--template <path>` 覆盖）渲染生成单文件离线 **`verification/all_pages_overview.html`**（含 `页面实时拼装对比` 并排/叠加/卷帘 3 模式与 `公共散图池` 跨页高亮跳转），交付时将可点击的 `verification/all_pages_overview.html`（及各页 `rebuilt_preview.html`）链接交给用户验收。
+5. **可选中途审核**：多页项目若用户希望先集中审核公共素材再拆其余页面，可按 [shared-resource-review.md](references/shared-resource-review.md) 启动编号对比页（默认通过、只标拒绝项与备注）；单页或快速拆图项目无需此中途停顿。
 
-## 来源与用途
-## 尺寸和状态
-## 必须继承的契约字段
-## 保留的设计／必须修复的瑕疵
-## 父图移除与保留清单
-## 实际提示词记录路径与参考输入
-## 透明输出方案
-## Mask／轮廓蒙版与后处理（未用则注明）
-## 实际尺寸、版本、来源哈希与变换
-## 视觉验收、程序核验与用户批准范围
-```
+## 可选 / 旧版模式
 
-## 特殊规则
+- **局部蒙版修补与手动修整**：只需在原图局部去字/去物件而不整层拆分，或需要蒙版编辑/外轮廓修整时，见 [restoration-workflow.md](references/restoration-workflow.md)。
+- **交互式层级与九宫格编辑**：需调整 GameObject 父子分组、九点锚点或拖拽九宫格切线时，可启动 [layout-review.md](references/layout-review.md) 中的 `scripts/layout_review_server.py`。
+- **已有雪碧图自动切图 / 手工网页选区**：输入为合并雪碧图或用户明确要求在网页手工框选时，调用 [game-ui-sprite-sheet-splitter](../game-ui-sprite-sheet-splitter/SKILL.md)。
 
-### 背景
+## 验收标准
 
-背景移除／保留按组件归属清单判断，保持不透明、连续场景。已独立导出的组件移除，未独立导出的底板和装饰留在背景。生成后看原页逐项检查，防止遗漏或重复叠回；不能用“背景无 UI”替代归属判断。
-
-### 按钮与容器
-
-空白文字区、完整边框、真实点击质感；小组件的多个状态可同组生图，最终分别裁出独立文件。
-大底板生成完整连续的一整块，明确移除子卡片与按钮；不保留人工洞、第二层内框、内嵌板或补丁边界。局部修复出现拼接感时，重生成该整板并另存版本，不继续贴图掩盖。
-
-### 图标
-
-小尺寸可识别、无文字、统一透视；除非契约要求，不附带底板。
-
-### 角色
-
-完整轮廓、无遮挡、透明背景；不得复刻未经授权的受保护角色。
-
-## 验收
-
-- 文件路径、组件 ID 和源页面可追踪
-- 非背景组件透明要求正确
-- 没有文字、乱码、脏边、背景残留或意外裁切
-- 在深浅底色上检查阴影、光晕及半透明边缘是否自然完整，无底色污染或意外裁断；保留效果仍须通过 Alpha／抠图检查，不能把矩形底板当成透明组件。
-- 叠回原页面后整体大小、比例和外形接近；状态之间轮廓视觉稳定，不默认要求逐像素一致；明显变形、裁断或错位必须修正
-- 核对父图保留清单；检查整块底板连续性、修复接缝、黑块与低 Alpha 色雾，保护区像素不变不能代替看图
-- 局部修正只替换受影响素材，未改动文件核对哈希；保留旧版及认可图片、实际提示词和批准原文，最终尺寸重新计算复用布局后拼回预览
-- 文件名使用 `<component-id>-<state>-v<数字>.<ext>`
-- 每个资源在 manifest 中单独登记
-
-生图失败按[总控的生图规则](../game-ui-workflow/SKILL.md)处理：暂时性失败或原生透明校验失败时等待 5 秒后同参数重试，每张最多 2 次，不自动更换 provider、model 或透明模式。
-
-工具不可用时保留提示词，将状态设为 `pending-generation`，不得伪造透明素材。
+- `layers/` 与 `layers_1to1/` 文件完整，全部非背景层具真实 Alpha 通道且严格 `pad=0` 紧贴裁切
+- 动态文字已从可复用底板中清除干净，无乱码、残影、品红/背景色溢色或封闭孔洞残留
+- `comparison_side_by_side.png`、`zoom_verify_*.png` 与离线 `rebuilt_preview.html`（并排 / 叠加 / 卷帘实时散图拼装对比，50% 叠加无重影）均经实际看图验证；多页项目同步产出 `contracts/asset-library.json`、多页 v3 `layout.json` 与 `verification/all_pages_overview.html`，交付时向用户提供可点击 HTML 预览链接
+- `zIndex` 遮挡顺序与原图完全一致；阵列元素通过对称性校验
+- `component-contract.yaml`、`asset-manifest.yaml` 与 `tasks.md` 同步登记真实路径、尺寸、SHA-256 与来源链；工具不可用时标 `pending-generation`，不得伪造透明图

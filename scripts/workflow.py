@@ -232,6 +232,115 @@ def page_status(project: Path, screen: dict, assets: dict, approvals: list[dict]
     if not candidate_path.is_file() and review and review.get("draft"):
         candidate_path = project_file(project, review["draft"])
     if not candidate_path.is_file():
+        # Support Direct Layer Splitting SOP (per-page pages/<screen_id>/layout.json + layers_1to1/,
+        # or single-page root layout.json / layers_1to1/) without legacy sprite-regions.json.
+        if not review:
+            page_layout_rel = f"pages/{screen_id}/layout.json"
+            page_layout_path = project_file(project, page_layout_rel)
+            page_1to1_dir = project / "pages" / screen_id / "layers_1to1"
+            has_page_1to1 = page_1to1_dir.is_dir() and any(page_1to1_dir.glob("*.png"))
+            if page_layout_path.is_file():
+                try:
+                    page_layout = read_data(page_layout_path)
+                except DATA_ERRORS:
+                    page_layout = {}
+                if (
+                    page_layout.get("schema_version") == 3
+                    and isinstance(page_layout.get("layers"), list)
+                    and page_layout["layers"]
+                    and page_layout.get("screen_id") in (None, screen_id)
+                ):
+                    return action(
+                        "complete",
+                        "direct-layer-split",
+                        "Direct layer split layout and 1:1 layers exist",
+                        layout=page_layout_rel,
+                        **info,
+                        shared_keys=[],
+                    )
+            if has_page_1to1:
+                return action(
+                    "complete",
+                    "direct-layer-split",
+                    "Direct layer split 1:1 assets exist",
+                    **info,
+                    shared_keys=[],
+                )
+
+            direct_layout_path = project_file(project, "layout.json")
+            layers_1to1_dir = project / "layers_1to1"
+            has_root_1to1 = layers_1to1_dir.is_dir() and any(layers_1to1_dir.glob("*.png"))
+            if direct_layout_path.is_file():
+                try:
+                    direct_layout = read_data(direct_layout_path)
+                except DATA_ERRORS:
+                    direct_layout = {}
+                if direct_layout.get("schema_version") == 3:
+                    if isinstance(direct_layout.get("pages"), list) and "layers" not in direct_layout:
+                        for entry in direct_layout["pages"]:
+                            if not isinstance(entry, dict):
+                                continue
+                            entry_id = entry.get("page_id") or entry.get("id")
+                            entry_layout = entry.get("layout_path")
+                            if entry_id == screen_id and isinstance(entry_layout, str):
+                                try:
+                                    entry_path = project_file(project, entry_layout)
+                                    entry_data = read_data(entry_path) if entry_path.is_file() else {}
+                                except DATA_ERRORS:
+                                    entry_data = {}
+                                if entry_data.get("schema_version") == 3 and isinstance(entry_data.get("layers"), list) and entry_data["layers"]:
+                                    return action(
+                                        "complete",
+                                        "direct-layer-split",
+                                        "Direct layer split layout and 1:1 layers exist",
+                                        layout=entry_layout,
+                                        **info,
+                                        shared_keys=[],
+                                    )
+                    else:
+                        layout_screen = direct_layout.get("screen_id")
+                        layout_source = direct_layout.get("source")
+                        source_matches = False
+                        if isinstance(layout_source, str) and layout_source:
+                            try:
+                                source_matches = project_file(project, layout_source) == source
+                            except DATA_ERRORS:
+                                source_matches = False
+                        matches_this_screen = (
+                            layout_screen == screen_id
+                            or (layout_screen is None and source_matches)
+                            or (single_page and layout_screen is None and layout_source is None)
+                        )
+                        if matches_this_screen:
+                            return action(
+                                "complete",
+                                "direct-layer-split",
+                                "Direct layer split layout and 1:1 layers exist",
+                                layout="layout.json",
+                                **info,
+                                shared_keys=[],
+                            )
+            if single_page and has_root_1to1:
+                return action(
+                    "complete",
+                    "direct-layer-split",
+                    "Direct layer split 1:1 assets exist",
+                    **info,
+                    shared_keys=[],
+                )
+            is_multipage_direct = (
+                (project / "pages" / screen_id).is_dir()
+                or (project / "assets" / "shared" / "layers").is_dir()
+                or (project / "shared_manifest.json").is_file()
+                or ((project / "pages").is_dir() and any((project / "pages").glob("*/layout.json")))
+            )
+            if is_multipage_direct:
+                return action(
+                    "needs-agent",
+                    "direct-layer-split",
+                    f"Split page {screen_id!r} into pages/{screen_id}/layers_1to1/ and pages/{screen_id}/layout.json",
+                    **info,
+                )
         return action("needs-agent", "review-regions", "Prepare candidate regions for the sprite review page", **info)
     try:
         regions = read_data(candidate_path)
@@ -251,26 +360,58 @@ def page_status(project: Path, screen: dict, assets: dict, approvals: list[dict]
     return {**result, **info, "shared_keys": sorted(shared_keys)}
 
 
-def shared_status(project: Path, approvals: list[dict], keys: set[str], components: set[str]) -> dict:
+def shared_status(
+    project: Path,
+    approvals: list[dict],
+    keys: set[str],
+    components: set[str],
+    *,
+    direct_split: bool = False,
+) -> dict:
     manifest = project_file(project, "shared-review/manifest.json")
     library_path = project_file(project, "asset-library.json")
+    if not library_path.is_file():
+        contracts_library = project_file(project, "contracts/asset-library.json")
+        if contracts_library.is_file():
+            library_path = contracts_library
     approved = [row for row in approvals if row.get("gate") == "shared-assets"]
+    if direct_split and not manifest.is_file() and not keys and not approved:
+        if library_path.is_file():
+            try:
+                library = load_library(library_path)
+                for asset in library.values():
+                    file = asset["file"]
+                    if not file.is_relative_to(project) or file_digest(file) != asset.get("sha256"):
+                        raise ValueError(f"Library asset changed: {asset['path']}")
+                check_shared_reviews(project, list(library.values()))
+            except DATA_ERRORS as error:
+                return action("needs-agent", "build-shared-library", str(error))
+            return action(
+                "complete",
+                "shared-assets",
+                "Direct layer split shared asset library verified",
+                shared_count=len(library),
+            )
+        shared_layers_dir = project / "assets" / "shared" / "layers"
+        if shared_layers_dir.is_dir() and any(shared_layers_dir.glob("*.png")):
+            return action("complete", "shared-assets", "Direct layer split shared layers exist")
+        return action("complete", "shared-assets", "No shared resource batch")
     if not (keys or components or manifest.is_file() or approved):
         return action("complete", "shared-assets", "No shared resource batch")
     batch = None
     if manifest.is_file():
-        manifest_name = str(manifest.relative_to(project))
+        manifest_name = manifest.relative_to(project).as_posix()
         try:
             batch = load_batch(manifest, manifest.with_name("index.html"), project)
         except DATA_ERRORS as error:
             return action("needs-agent", "prepare-shared-review", str(error), review_manifest=manifest_name)
         record = next((row for row in reversed(approved) if row.get("review_manifest") == manifest_name), None)
         submission = manifest.with_name(f"review-result-{batch['batch_id']}.json")
-        result_path = project_file(project, str(submission.relative_to(project)))
+        result_path = project_file(project, submission.relative_to(project).as_posix())
         if not result_path.is_file() and record:
             result_path = project_file(project, record.get("review_result"))
         evidence = {"batch_id": batch["batch_id"], "review_manifest": manifest_name,
-                    "review_result": str(result_path.relative_to(project))}
+                    "review_result": result_path.relative_to(project).as_posix()}
         if not result_path.is_file():
             return action("needs-user", "shared-assets", "Submit the review for the current batch", **evidence)
         try:
@@ -312,21 +453,88 @@ def shared_status(project: Path, approvals: list[dict], keys: set[str], componen
 def delivery_status(project: Path, assets: dict, approvals: list[dict], pages: dict) -> dict:
     packages = [row for row in assets.values() if row.get("kind") == "package"
                 and row.get("status") in ("generated", "approved")]
+    per_page_layouts = {
+        page_id: f"pages/{page_id}/layout.json"
+        for page_id in pages
+        if project_file(project, f"pages/{page_id}/layout.json").is_file()
+    }
     try:
         export = project_file(project, "contracts/export-contract.yaml")
         layout_name = read_data(export).get("layout_path", "layout.json") if export.is_file() else "layout.json"
         layout = project_file(project, layout_name)
-        if not layout.is_file() or not packages:
+        if not layout.is_file():
+            if per_page_layouts:
+                for page_id, rel_path in per_page_layouts.items():
+                    page_layout_path = project_file(project, rel_path)
+                    page_data = read_data(page_layout_path)
+                    layout_snapshot(project, page_data, layout_dir=page_layout_path.parent)
+                    src_ref = page_data.get("source")
+                    if src_ref and project_file(project, src_ref) != project_file(project, pages[page_id]["source"]):
+                        raise ValueError(f"Layout source for {page_id} is not the current approved page")
+                complete_count = len(per_page_layouts)
+                missing_pages = [pid for pid in pages if pid not in per_page_layouts]
+                return action(
+                    "needs-agent",
+                    "prepare-delivery",
+                    f"{complete_count}/{len(pages)} pages have valid direct-layer-split layouts; prepare {layout_name} and a registered candidate ZIP",
+                    layout_path=layout_name,
+                    complete_layouts=complete_count,
+                    total_pages=len(pages),
+                    missing_layouts=missing_pages,
+                )
             return action("needs-agent", "prepare-delivery", "Prepare final assets, a saved layout, and a registered candidate ZIP",
                           layout_path=layout_name)
         data = read_data(layout)
-        layout_hash, images_hash = layout_snapshot(project, data)
-        layout_pages = indexed(data, "pages")
-        for page_id, current in pages.items():
-            if page_id not in layout_pages or not layout_pages[page_id].get("source"):
-                raise ValueError(f"Layout needs the source page for {page_id}")
-            if project_file(project, layout_pages[page_id]["source"]) != project_file(project, current["source"]):
-                raise ValueError(f"Layout source for {page_id} is not the current approved page")
+        layout_hash, images_hash = layout_snapshot(project, data, layout_dir=layout.parent)
+        complete_count: int | None = None
+        if data.get("schema_version") == 3 and isinstance(data.get("pages"), list) and "layers" not in data:
+            index_by_id: dict[str, dict] = {}
+            for entry in data["pages"]:
+                if isinstance(entry, dict):
+                    pid = entry.get("page_id") or entry.get("id")
+                    if isinstance(pid, str):
+                        index_by_id[pid] = entry
+            for page_id, current in pages.items():
+                if page_id not in index_by_id:
+                    raise ValueError(f"Layout index is missing page {page_id!r}")
+                entry = index_by_id[page_id]
+                page_layout_path = project_file(project, entry["layout_path"])
+                page_data = read_data(page_layout_path)
+                source_ref = entry.get("source") or page_data.get("source")
+                if source_ref and project_file(project, source_ref) != project_file(project, current["source"]):
+                    raise ValueError(f"Layout source for {page_id} is not the current approved page")
+            complete_count = len(index_by_id)
+        elif data.get("schema_version") == 3:
+            if len(pages) > 1 and layout_name == "layout.json":
+                raise ValueError(
+                    f"Multi-page project ({len(pages)} pages) requires a multi-page v3 layout index at {layout_name}"
+                )
+            source_ref = data.get("source")
+            if source_ref:
+                target_screen = data.get("screen_id")
+                if target_screen and target_screen in pages:
+                    if project_file(project, source_ref) != project_file(project, pages[target_screen]["source"]):
+                        raise ValueError(f"Layout source for {target_screen} is not the current approved page")
+                elif len(pages) == 1:
+                    only = next(iter(pages.values()))
+                    if project_file(project, source_ref) != project_file(project, only["source"]):
+                        raise ValueError("Layout source is not the current approved page")
+            complete_count = 1
+        else:
+            layout_pages = indexed(data, "pages")
+            for page_id, current in pages.items():
+                if page_id not in layout_pages or not layout_pages[page_id].get("source"):
+                    raise ValueError(f"Layout needs the source page for {page_id}")
+                if project_file(project, layout_pages[page_id]["source"]) != project_file(project, current["source"]):
+                    raise ValueError(f"Layout source for {page_id} is not the current approved page")
+        if not packages:
+            extra = (
+                {"complete_layouts": complete_count, "total_pages": len(pages)}
+                if complete_count is not None
+                else {}
+            )
+            return action("needs-agent", "prepare-delivery", "Prepare final assets, a saved layout, and a registered candidate ZIP",
+                          layout_path=layout_name, **extra)
         snapshots = []
         for row in packages:
             package = project_file(project, row.get("path"))
@@ -387,8 +595,20 @@ def workflow(project: Path, resume: bool = False) -> dict:
     result["next"] = next((dict(row, screen_id=key) for key, row in pages.items() if row["state"] != "complete"), None)
     if result["next"] is None:
         keys = {key for row in pages.values() for key in row["shared_keys"]}
+        all_direct_split = bool(pages) and all(row.get("step") == "direct-layer-split" for row in pages.values())
+        has_shared_batch = (
+            (project / "shared-review" / "manifest.json").is_file()
+            or any(row.get("gate") == "shared-assets" for row in approvals)
+        )
+        effective_components = (
+            set()
+            if all_direct_split and not keys and not has_shared_batch
+            else components
+        )
         try:
-            result["shared"] = shared_status(project, approvals, keys, components)
+            result["shared"] = shared_status(
+                project, approvals, keys, effective_components, direct_split=all_direct_split
+            )
         except DATA_ERRORS as error:
             result["shared"] = action("needs-agent", "check-shared-review", str(error))
         result["next"] = result["shared"]

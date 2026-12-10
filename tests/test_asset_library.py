@@ -514,5 +514,66 @@ class AssetLibraryTests(unittest.TestCase):
                              {'role': 'exclude', 'shared': None,
                               'library_ref': {'component_id': 'close_button', 'state': 'normal'}})
 
+    def test_direct_layer_split_from_shared_dir_builds_library_without_legacy_review(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            project = Path(temp) / 'multipage-project'
+            shared_dir = project / 'assets' / 'shared' / 'layers'
+            shared_dir.mkdir(parents=True)
+            button_image().save(shared_dir / 'shared_btn_green.png')
+            Image.new('RGBA', (32, 32), (255, 210, 40, 255)).save(shared_dir / 'shared_icon_coin.png')
+
+            manifest_path = project / 'shared_manifest.json'
+            manifest_path.write_text(json.dumps({
+                'schema_version': 1,
+                'project_id': 'multipage-project',
+                'shared_assets': [
+                    {
+                        'id': 'shared_btn_green',
+                        'file': 'assets/shared/layers/shared_btn_green.png',
+                        'category': 'button',
+                        'donor_page': 'home',
+                        'used_in_pages': ['home', 'stamina'],
+                        'slice_type': '9-slice',
+                    },
+                    {
+                        'id': 'shared_icon_coin',
+                        'file': 'assets/shared/layers/shared_icon_coin.png',
+                        'category': 'icon',
+                        'donor_page': 'home',
+                        'used_in_pages': ['home', 'shop'],
+                        'slice_type': '1:1',
+                    },
+                ],
+            }), encoding='utf-8')
+
+            out_lib = project / 'contracts' / 'asset-library.json'
+            proc = subprocess.run(
+                [
+                    sys.executable, str(ROOT / 'scripts' / 'asset_library.py'),
+                    'build',
+                    '--output', str(out_lib),
+                    '--from-shared-dir', str(shared_dir),
+                    '--shared-manifest', str(manifest_path),
+                ],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertTrue(out_lib.is_file())
+            raw = json.loads(out_lib.read_text(encoding='utf-8'))
+            self.assertEqual(raw['mode'], 'direct-layer-split')
+            library = load_library(out_lib)
+            self.assertEqual(sorted(library.keys()), ['shared_btn_green', 'shared_icon_coin'])
+            self.assertEqual(library['shared_btn_green']['donor_page'], 'home')
+            self.assertEqual(library['shared_btn_green']['dimensions'], list(BUTTON))
+            self.assertEqual(library['shared_btn_green']['file'], (shared_dir / 'shared_btn_green.png').resolve())
+
+            # When shared-review/manifest.json IS explicitly created, check_shared_reviews enforces review strictly!
+            from asset_library import check_shared_reviews  # noqa: E402
+            check_shared_reviews(project, raw['assets'])
+            (project / 'shared-review').mkdir()
+            (project / 'shared-review' / 'manifest.json').write_text(json.dumps({'project_id': project.name, 'items': []}))
+            with self.assertRaisesRegex(ValueError, 'missing user shared-assets approval'):
+                check_shared_reviews(project, raw['assets'])
+
 if __name__ == '__main__':
     unittest.main()

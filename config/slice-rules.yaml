@@ -22,6 +22,11 @@ padding:
   currency: 0
   character: 10
   npc: 10
+direct_layer_split:
+  tight_crop_padding: 0
+  alpha_threshold: 16
 notes:
   - Rules provide deterministic defaults; 9-slice margins still require review.
+  - Direct layer splitting uses strict pad=0 tight cropping (alpha > 16) for layers_1to1/ so 1:1 scaling matches measured bounds.
+  - Legacy padding values apply only to optional sprite-sheet slicing or atlas packing.
   - Automatic visual inference of stretch regions is a roadmap capability.

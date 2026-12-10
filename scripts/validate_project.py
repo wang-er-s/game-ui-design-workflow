@@ -310,7 +310,10 @@ def validate_slice(
         report.error(f"{label}: slice must be a mapping")
         return
     if value.get("type") not in SLICE_TYPES:
-        report.error(f"{label}: invalid slice type {value.get('type')!r}")
+        if value.get("type") == 61:
+            report.error(f'{label}: invalid slice type 61 (quote "1:1" in YAML)')
+        else:
+            report.error(f"{label}: invalid slice type {value.get('type')!r}")
     margins = value.get("margins")
     if (
         not isinstance(margins, list)
@@ -402,14 +405,18 @@ def validate_assets(
             report.error(f"{label}: duplicate asset ID {asset_id!r}")
         ids.add(asset_id)
         kind = asset.get("kind")
-        if kind not in {"page", "component", "sprite-sheet", "package"}:
+        valid_kinds = {"page", "component", "sprite-sheet", "package", "layer-hires", "layer-1to1", "verification"}
+        if kind not in valid_kinds:
             report.error(
-                f"{label}: kind must be page, component, sprite-sheet, or package"
+                f"{label}: kind must be one of {', '.join(sorted(valid_kinds))}"
             )
-        if asset.get("screen_id") not in screen_ids:
-            report.error(f"{label}: unknown screen_id {asset.get('screen_id')!r}")
+        screen_id = asset.get("screen_id")
+        if screen_id not in screen_ids and not (screen_id == "shared" and kind != "page"):
+            report.error(f"{label}: unknown screen_id {screen_id!r}")
         component_id = asset.get("component_id")
         if kind == "component" and component_id not in component_ids:
+            report.error(f"{label}: unknown component_id {component_id!r}")
+        elif kind in {"layer-hires", "layer-1to1"} and component_id is not None and component_id not in component_ids:
             report.error(f"{label}: unknown component_id {component_id!r}")
         status = asset.get("status")
         if status not in {"pending-generation", "generated", "approved", "stale"}:
@@ -431,7 +438,7 @@ def validate_assets(
             report.error(f"{label}: derived assets require a known source_asset")
         elif source_type == "programmatic" and not (isinstance(asset.get("generation_method"), str) and asset["generation_method"].strip()):
             report.error(f"{label}: programmatic assets require generation_method")
-        if kind != "package":
+        if kind not in {"package", "verification"}:
             validate_dimensions(asset.get("dimensions"), f"{label}.dimensions", report)
             if not isinstance(asset.get("transparent_background"), bool):
                 report.error(f"{label}: transparent_background must be boolean")
@@ -442,7 +449,7 @@ def validate_assets(
         except ValueError as error:
             report.error(f"{label}: invalid prompt_path: {error}")
             prompt = None
-        if kind != "package" and source_type == "generated" and (not prompt or not prompt.is_file()):
+        if kind not in {"package", "verification"} and source_type == "generated" and (not prompt or not prompt.is_file()):
             report.error(f"{label}: prompt_path does not exist: {prompt_value!r}")
 
         path_value = asset.get("path")
@@ -497,7 +504,7 @@ def validate_assets(
                 elif not source_file or not source_file.is_file() or hashlib.sha256(source_file.read_bytes()).hexdigest() != source_sha:
                     report.error(f"{label}: source_sha256 does not match source_asset")
         if (
-            kind != "package"
+            kind not in {"package", "verification"}
             and output
             and output.is_file()
             and status in {"generated", "approved"}
@@ -582,7 +589,8 @@ def validate_approvals(
                 report.error(f"{label}: layout binding is only valid for delivery approval")
             layout_path = entry.get('layout_path')
             if (not isinstance(layout_path, str) or not layout_path.strip()
-                    or Path(layout_path).is_absolute() or '..' in Path(layout_path).parts
+                    or Path(layout_path).is_absolute() or layout_path.startswith(('/', '\\'))
+                    or '..' in Path(layout_path).parts
                     or Path(layout_path).suffix != '.json'):
                 report.error(f"{label}: layout_path must name a project-relative JSON file")
             for key in ('layout_sha256', 'images_sha256'):
@@ -606,24 +614,30 @@ def validate_approvals(
             for gate in PAGE_GATES:
                 if (gate, screen) not in by_user:
                     missing.add(f"screen {screen!r} has an approved page but no {gate} approval")
-        if kind in {"component", "sprite-sheet"} and produced and ("page-final", screen) not in recorded:
-            missing.add(f"screen {screen!r} has components but no page-final approval")
+        if kind in {"component", "sprite-sheet", "layer-hires", "layer-1to1"} and produced:
+            if screen == "shared":
+                if not any(gate == "page-final" for gate, _ in recorded):
+                    missing.add("shared assets were produced without any page-final approval")
+            elif ("page-final", screen) not in recorded:
+                missing.add(f"screen {screen!r} has components but no page-final approval")
         if kind == "package" and status == "approved" and "delivery" not in user_gates:
             missing.add("a package is approved without a recorded delivery approval")
     for message in sorted(missing):
         report.error(f"approvals.yaml: {message}")
 
 
-def validate_asset_library(project: Path, report: Report) -> None:
-    """The library is derived from split manifests; flag one that no longer matches its files."""
-    source = "asset-library.json"
+def validate_asset_library(project: Path, report: Report, source: str = "asset-library.json") -> None:
+    """The library is derived from split manifests or shared layers; flag one that no longer matches its files."""
+    lib_path = project / source
     try:
-        assets = json.loads((project / source).read_text(encoding="utf-8"))["assets"]
+        assets = json.loads(lib_path.read_text(encoding="utf-8"))["assets"]
     except (OSError, ValueError, KeyError, TypeError):
         assets = None
     if not isinstance(assets, list):
         report.error(f"{source}: must be JSON with an 'assets' list")
         return
+    project_root = project.resolve()
+    lib_dir = lib_path.resolve().parent
     seen: set[tuple[str, Any]] = set()
     for index, asset in enumerate(assets):
         label = f"{source}: assets[{index}]"
@@ -636,8 +650,13 @@ def validate_asset_library(project: Path, report: Report) -> None:
         if (component_id, asset.get("state")) in seen:
             report.error(f"{label}: duplicate component and state")
         seen.add((component_id, asset.get("state")))
-        path = project / str(asset.get("path"))
-        if not path.is_file():
+        raw_path = str(asset.get("path"))
+        path = (lib_dir / raw_path).resolve()
+        if not path.is_file() and lib_dir != project_root:
+            alt = (project_root / raw_path).resolve()
+            if alt.is_file():
+                path = alt
+        if not path.is_relative_to(project_root) or not path.is_file():
             report.error(f"{label}: PNG path does not exist: {asset.get('path')!r}")
             continue
         inspection = inspect_image(path)
@@ -649,6 +668,52 @@ def validate_asset_library(project: Path, report: Report) -> None:
             report.error(f"{label}: file changed since the library was built; rebuild it with asset_library.py")
 
 
+def is_direct_layer_split_project(project: Path) -> bool:
+    """Return True when the project uses Direct Layer Splitting (root or multi-page v3 layout / layers_1to1 / shared layers) without sprite-regions."""
+    if (project / "sprite-regions.json").is_file() or (project / "review-pages.json").is_file():
+        return False
+    regions_dir = project / "regions"
+    if regions_dir.is_dir() and any(regions_dir.glob("*.regions.json")):
+        return False
+    layout_candidates = [project / "layout.json"]
+    pages_dir = project / "pages"
+    if pages_dir.is_dir():
+        layout_candidates.extend(sorted(pages_dir.glob("*/layout.json")))
+    for layout_path in layout_candidates:
+        if layout_path.is_file():
+            try:
+                data = json.loads(layout_path.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and data.get("schema_version") == 3:
+                    return True
+            except (OSError, ValueError):
+                pass
+    layers_1to1 = project / "layers_1to1"
+    if layers_1to1.is_dir() and any(layers_1to1.glob("*.png")):
+        return True
+    if pages_dir.is_dir():
+        for page_1to1 in pages_dir.glob("*/layers_1to1"):
+            if page_1to1.is_dir() and any(page_1to1.glob("*.png")):
+                return True
+    shared_layers = project / "assets" / "shared" / "layers"
+    if shared_layers.is_dir() and any(shared_layers.glob("*.png")):
+        return True
+    return False
+
+
+def is_placeholder_sprite_contract(sprite: dict[str, Any]) -> bool:
+    """Detect an untouched scaffold sprite-contract.yaml placeholder."""
+    source = sprite.get("source")
+    items = sprite.get("items")
+    return (
+        sprite.get("status") == "draft"
+        and isinstance(items, list)
+        and len(items) == 0
+        and isinstance(source, dict)
+        and source.get("sheet_asset_id") is None
+        and not source.get("sheet_path")
+    )
+
+
 def validate_sprite_contract(
     project: Path,
     sprite: dict[str, Any],
@@ -656,6 +721,8 @@ def validate_sprite_contract(
     component_ids: set[str],
     report: Report,
 ) -> None:
+    if is_direct_layer_split_project(project) and is_placeholder_sprite_contract(sprite):
+        return
     source_name = "sprite-contract.yaml"
     if sprite.get("status") not in {"draft", "generated", "approved", "stale"}:
         report.error(f"{source_name}: invalid status {sprite.get('status')!r}")
@@ -929,8 +996,11 @@ def validate_export_contract(
     if atlas_id and not independent and export.get("source_atlas_id") != atlas_id:
         report.error(f"{source_name}: source_atlas_id must match atlas-contract")
     targets = require_list(export, "targets", source_name, report)
-    if independent and any(not isinstance(target, dict) or target.get('engine') != 'unity' for target in targets):
-        report.error(f'{source_name}: independent PNG export supports Unity targets only')
+    if independent and any(
+        not isinstance(target, dict) or target.get("engine") not in {"godot", "unity", "cocos", "generic"}
+        for target in targets
+    ):
+        report.error(f"{source_name}: independent PNG export requires valid engine targets")
     review = require_mapping(export, "review", source_name, report)
     layout = None
     if status in {"generated", "approved"} and ("layout_path" in export or (project / "layout.json").exists()):
@@ -1028,9 +1098,13 @@ def validate_delivery(
     approved_screens = {asset.get("screen_id") for asset in assets
                         if asset.get("kind") == "page" and asset.get("status") == "approved"}
     for asset in assets:
-        if (asset.get("kind") in {"component", "sprite-sheet"} and asset.get("status") == "approved"
-                and asset.get("screen_id") not in approved_screens):
-            report.error(f"delivery: approved asset {asset.get('id')!r} has no approved page for {asset.get('screen_id')!r}")
+        if asset.get("kind") in {"component", "sprite-sheet", "layer-hires", "layer-1to1"} and asset.get("status") == "approved":
+            asset_screen = asset.get("screen_id")
+            if asset_screen == "shared":
+                if not approved_screens:
+                    report.error(f"delivery: approved shared asset {asset.get('id')!r} has no approved pages in project")
+            elif asset_screen not in approved_screens:
+                report.error(f"delivery: approved asset {asset.get('id')!r} has no approved page for {asset_screen!r}")
     packages = [asset for asset in assets if asset.get("kind") == "package" and asset.get("status") == "approved"]
     if not packages:
         report.error("delivery: requires at least one approved package")
@@ -1054,7 +1128,7 @@ def validate_delivery(
                 layout_data = json.loads(layout_path.read_text(encoding="utf-8"))
                 if not isinstance(layout_data, dict):
                     continue
-                layout_hash, images_hash = layout_snapshot(project, layout_data)
+                layout_hash, images_hash = layout_snapshot(project, layout_data, layout_dir=layout_path.parent)
             except (OSError, TypeError, ValueError):
                 continue
             if (entry.get("layout_sha256") == layout_hash and entry.get("images_sha256") == images_hash
@@ -1063,16 +1137,17 @@ def validate_delivery(
                 break
         if not matched:
             report.error(f"delivery: package {package.get('id')!r} lacks approval for its exact package and layout version")
-    library_path = project / "asset-library.json"
-    if library_path.is_file():
-        try:
-            library = json.loads(library_path.read_text(encoding="utf-8"))
-            from asset_library import check_shared_reviews
-            if not isinstance(library, dict) or not isinstance(library.get("assets"), list):
-                raise ValueError("asset-library.json requires an assets list")
-            check_shared_reviews(project, library["assets"])
-        except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:
-            report.error(f"delivery: shared library review check failed: {error}")
+    for lib_rel in ("asset-library.json", "contracts/asset-library.json"):
+        library_path = project / lib_rel
+        if library_path.is_file():
+            try:
+                library = json.loads(library_path.read_text(encoding="utf-8"))
+                from asset_library import check_shared_reviews
+                if not isinstance(library, dict) or not isinstance(library.get("assets"), list):
+                    raise ValueError(f"{lib_rel} requires an assets list")
+                check_shared_reviews(project, library["assets"])
+            except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:
+                report.error(f"delivery: shared library review check failed: {error}")
 
 
 
@@ -1121,8 +1196,9 @@ def validate(project: Path, strict: bool, delivery: bool = False) -> Report:
             screen_ids,
             report,
         )
-    if (project / "asset-library.json").is_file():
-        validate_asset_library(project, report)
+    for lib_rel in ("asset-library.json", "contracts/asset-library.json"):
+        if (project / lib_rel).is_file():
+            validate_asset_library(project, report, lib_rel)
     if "sprite-contract.yaml" in contracts:
         validate_sprite_contract(
             project,

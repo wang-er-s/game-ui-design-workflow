@@ -1,114 +1,44 @@
 # UI 任务清单
 
-每个阶段开始、会话恢复、生图／切图完成和准备交付时读取本文件；按页面和组件组复制下列检查项。完成项注明证据路径后勾选，失败项保留未完成并写原因及下一步。禁止用报告代替待办更新。
+每阶段开始、恢复会话、完成拆图层/校验和准备交付时读取并更新本文件。完成项注明真实产物路径后勾选，失败项保留未完成并记录原因与下一步；程序核验与视觉看图结论分开记录。
 
-## 输入、约束与清单
+## 1. 输入与契约
 
-- [ ] [input] 确认设计分辨率（宽 × 高 px）
-- [ ] [input] 确认页面清单、入口及实际文件路径：原图入口读取用户明确指定的已确认页面；生成入口读取画风参考与每页线稿／线框图；补充提示词可选
-- [ ] [input] 确认必须保留的文字、功能和结构，以及允许探索的区域
-- [ ] [spec] 按入口从原图或画风与线框提取约束：画风规则写入样式契约，每页的固定结构、文字功能和探索范围写入页面契约；不在其他文件重复
-- [ ] [shared-list] 对照全部原图或线框列出公共素材清单（组件 ID、用途、状态、出现页面）；按身份、造型、材质与状态区分共用资源和变体，不因用途相同强行合并；需要生成页面时选锚点页，无公共元素时注明
-- [ ] [stop] 约束、公共素材清单和锚点页一并请策划确认，approvals.yaml 追加 constraints（用户提供已确认页面时跳过确认，以其指令追加）
-- 策划三文档仅在用户要求时另建待办，不作为默认生图前置条件。
-- [ ] [source-page] 原图入口登记实际源图、尺寸、来源与用户明确指定该图拆解／还原的原话；按总控复用或补齐 constraints、page-selection、page-final，后两项绑定源图 manifest ID；不伪造生成过程，不重复问已确认事项；生成入口注明本项不适用
-- [ ] [execution] 委派时按 [Subagent 执行规则](../../docs/SUBAGENT_EXECUTION.zh-CN.md)记录实际模型／思考档位、可读输入、写入范围及会话 ID；中断优先恢复原会话；额外制作指导与运行协助分开留痕，不委派则注明不适用
+- [ ] [input] 确认设计分辨率（宽 × 高 px）、页面清单、文字/功能要求及入口类型（入口 A：已确认原图；入口 B：画风参考 + 线框图）
+- [ ] [spec] 更新 `spec.md`、`contracts/style-contract.yaml` 与 `contracts/screen-contract.yaml`；列出跨页公共元素清单（`reusable: true`）记入 `contracts/component-contract.yaml`
+- [ ] [approval] 入口 A 登记源图路径、SHA-256 与用户指定原话（`constraints` / `page-selection` / `page-final`）；入口 B 停下完成 `constraints` 确认
+- [ ] [execution] 委派 subagent 时按 `docs/SUBAGENT_EXECUTION.zh-CN.md` 记录执行模型、会话 ID 与写入范围（不委派则注明不适用）
 
-## 保真复原（用户要求按原图还原时）
+## 2. 页面概念视觉（仅入口 B；入口 A 标为不适用）
 
-按[组件技能的保真分支](../../skills/game-ui-component-breakdown/SKILL.md#保真分支与独立审查)随对应阶段完成以下检查；其他项目注明不适用。本分支的主体登记与验收要求优先于下方默认的大致比例、整件重生和 PNG 底部居中规则。
+- [ ] [page] 锚点页按设计分辨率生成 A/B/C 候选与对比图，停下选稿（`page-selection`）→ 细化或直接采用 → 验收（`page-final`）并回填样式契约
+- [ ] [shared-ref] 从已验收锚点页裁出公共参考板（`assets/components/shared-ref/`，无公共元素则跳过）
+- [ ] [page] 其余页面默认沿用已选方向各生成一套（需比较时再增候选）并逐页验收（`page-final`）
 
-- [ ] [fidelity] 明确固定页面复原或可换底透明资产；冻结原图哈希、组件 ID／state、原页坐标、主体／效果／裁剪范围，验证原像素往返且不把该基线冒充透明资产
-- [ ] [fidelity] 按资产类型选择干净源资产复用、规则底板程序绘制或复杂主体真实 RGBA 生成；记录背景与前景归属、保留 API 原图，普通文字独立排版，Logo／艺术字例外写入契约
-- [ ] [fidelity] 每次裁边或修整后登记 source_body、最终文件内的 asset_body、实际 rendered_body、效果边距及变换；按主体落点回拼，超出约定比例时退回素材，不强行拉伸
-- [ ] [fidelity] 保存覆盖文字及描边／阴影的排除掩膜；原图和重组图使用相同掩膜，在组件图形区域计算误差并记录分母；文字内容和排版单独验收，整页平均误差不作为相似度百分比
-- [ ] [fidelity] HTML 验证空背景、嵌套图标独立显示、深浅及高饱和度换底、下载 PNG 与清单一致、实时重组与独立渲染一致；现有审核页不支持的检查用独立验证页补齐
-- [ ] [fidelity] 程序检查与视觉结论分别记录并绑定输入哈希；变更后重审，失败只退回受影响素材并保留通过版本；方法复测另建目录与独立依赖环境，从冻结原图重新执行，旧生成素材不作为复测输入
+## 3. 直接拆图层与 1:1 还原（每页，按 SOP 6 步执行）
 
-## 页面视觉（仅生成入口，按 screen-id 展开，锚点页最先）
+- [ ] [step1-manifest] 按底到顶 `zIndex` 列出完整图层清单（纯净场景底图 + 角色/艺术字标题 + 去动态文字底板 + 独立图标）；同类公共控件只从单基准源提取 1 份，外形真一致才合并、不打碎内聚复合弹窗、视觉敏感图标不强行打包
+- [ ] [step2-split] 均匀底板内无遮挡图标优先用 `matte_extract.py --crop-roi` 原像素直抠（0 AI 调用）；需去字/换底时先 `--crop-pad 32 --crop-only` 局部裁切，再调用自身内置高保真生图工具做**原位提取**（禁止移动/居中/缩放重绘，原图无描边绝不加边；纯背景用 `layer-bg.txt`，前景用 `layer-element.txt` 且仅写**通用实体词 + 参考图位置 + 移除项**；子代理缺权限则委派给具备权限的子代理），提示词保存至 `prompts/components/`
+- [ ] [step3-matte] 运行 `scripts/matte_extract.py`（边界泛洪 + 可选 `--no-holes` 内部孔洞保护 + 1–3px 反混合去溢色 + **`--pad 0` 紧贴裁切**；宽幅并排图标用 `--split-side-by-side` 拆分），导出高清透明图至 `layers/`
+- [ ] [step4-measure] 运行 `scripts/measure_layers.py` 完成 1px 测量（`diff-bg` / `diff-container` / `match-bg`）及阵列对称性校验（`check-symmetry`）
+- [ ] [step5-layout] 核对重叠交界处 `zIndex` 顺序，编写 `layout.json`（`schema_version: 3`，含 `layers[]`、`texts[]`、跨页 `shared_ref`、可拉伸底板的 `slice: {"type": "9-slice", "margins" / "margins_ratio": [l,r,t,b]}` 及可选 `shadow` 柔和投影）
+- [ ] [step6-verify] 运行 `scripts/rebuild_and_verify.py` 执行真 9-Slice 保角缩放导出 `layers_1to1/` 与 `verification/`（`comparison_side_by_side.png`、`zoom_verify_*.png`、由 `templates/verification/rebuilt_preview.html` 渲染的离线内联 `rebuilt_preview.html`（支持 `--template` 覆盖与并排 / 叠加 / 卷帘实时散图拼装对比）、`verification_report.json`）
+- [ ] [qa-visual] 实际看图完成三重视觉验收：三列对比无缺失/色偏、局部放大无 ±2px 偏移、离线 `rebuilt_preview.html` 并排/叠加（50% 无重影）/卷帘实时散图拼装核验通过、深浅底无品红/黑边色溢、底板无残留文字、`zIndex` 遮挡正确
 
-原图入口将本节及后面的页面生图标为不适用，完成源图登记后进入选区与初切。生成入口锚点页默认 A／B／C；其余页面默认按已选方向各生成一套，只有用户要求比较或有实质设计分歧时才增加候选。单候选仍须用户验收；明确直接采用可在同一原话记录选稿与验收。
+## 4. 多页共享与可选工具（按需；单页注明不适用）
 
-- [ ] [page] 锚点页按设计分辨率实际生成默认 A／B／C 三套完整页面（按用户指定数量调整）；传入画风参考和线框，登记提示词及实际参考输入
+- [ ] [shared] 多页公共素材用 `scripts/asset_library.py build --from-shared-dir <shared_dir> [--shared-manifest <manifest>] --output contracts/asset-library.json` 登记，核对全部引用页 `shared_ref` 指向同一高清资产；汇总多页 v3 `layout.json` 并运行 `scripts/rebuild_and_verify.py --build-overview <layout.json> --out-html verification/all_pages_overview.html --project specs/{{PROJECT_ID}} --shared-library contracts/asset-library.json` 生成多页离线总览验收台（并排/叠加/卷帘实时拼装 + 公共散图池跨页跳转）；若用户要求中途审核则运行 `shared_resource_review_server.py` 并记 `shared-assets`
+- [ ] [optional] 若用户要求交互调整 Hierarchy/九宫格切线，运行 `scripts/layout_review_server.py`；若使用雪碧图模式，更新 `sprite-contract.yaml`
 
-- [ ] [page] 其余页面传入线框、已验收锚点页和公共参考板；默认生成一套，只有需比较时才生成多个候选，并记录来源图、提示词及 SHA-256
+## 5. 交付验收、按需引擎导出与严格校验
 
-- [ ] [variant] 有状态变体时先确认基准状态与差异；每个所需状态默认按已选基准方向生成一套，以基准图作实际参考；仅在用户要求比较或存在实质设计分歧时增加候选；登记基准资产 ID 与来源哈希
+- [ ] [register] 同步更新 `contracts/component-contract.yaml` 与 `contracts/asset-manifest.yaml`（真实路径、尺寸、SHA-256、来源链与 `matte_mode`）；失败项标 `pending-generation`
+- [ ] [stop] 向用户展示 `comparison_side_by_side.png`、`zoom_verify_*.png`、**可点击离线 HTML 预览链接**（单页 `verification/rebuilt_preview.html`，多页 `verification/all_pages_overview.html` 及各页 `rebuilt_preview.html`，支持并排/叠加/卷帘实时散图拼装与原图对比）、`layers/` + `layers_1to1/` 与 `layout.json` 做**一次交付验收**；批准后按 `verification_report.json` 写入 `contracts/approvals.yaml` 的 `delivery`（绑定 `layout_path`、`layout_sha256`、`images_sha256` 与包哈希）
+- [ ] [engine] 若用户要求引擎 JSON / 9-slice / 可选 Atlas，复用同一 `delivery` 记录运行 `scripts/export_engine_manifest.py`（按需先跑 `build_sprite_atlas.py`）；未要求则注明不适用
+- [ ] [validate] 运行 `python3 scripts/validate_project.py specs/{{PROJECT_ID}} --strict --delivery` 并修复全部错误与警告
 
-- [ ] [comparison] 仅多个候选时用代码合成真实图片对比图，标明候选 ID 与状态；对比图不作为最终素材
+## 核验结论与已知限制
 
-- [ ] [stop] 多候选时停下选稿，问清选哪套、保留与修改、细化还是直接采用；追加带 `asset`、`asset_sha256` 的 `page-selection`。单候选不单设选稿停点
-
-- [ ] [page] 按用户决定细化或直接采用；细化另存版本并保留来源 ID／哈希，直接采用保留候选原图，不重生或缩放
-
-- [ ] [stop] 页面验收：对照线框、选定方案及修改意见核对；有公共元素时对照参考板；`page-final` 绑定被验收文件的 `asset` 和 `asset_sha256`
-
-- [ ] [page] 验收后登记资源；锚点页回填视觉规则并把样式契约设为 approved；各状态分别登记 manifest
-
-- [ ] [page] 全部指定页面及所需变体验收后进入拆图
-
-## 公共参考板（仅生成入口，锚点页验收后）
-
-- [ ] [shared-ref] 从锚点页裁出清单里的公共元素，锚点页没有的低细节补画，用代码排成带 ID 的参考板（assets/components/shared-ref/）；不做透明、Patchy、批准，不单独停顿，随下一批选稿展示；无公共元素时注明跳过
-- [ ] [shared-ref] 后续页面发现的新公共元素追加到清单，从首次出现的已验收页面裁出补进参考板新版本
-
-## 选区与初切（每页）
-
-- [ ] [component] 建立组件 ID、状态、技术复核选区及主体比例清单；明确尺寸仅在用户指定时填写
-- [ ] [reuse] 打开 HTML 前完成同位置候选去重、临时裁片比对与自动复用；草稿预标公共元素（由 agent 写入草稿：最佳实例 shared: true，其他页 exclude + library_ref；脚本不自动跨页标）；复查相似候选并保留草稿／报告
-- [ ] [qa] agent 检查选区覆盖、裁断、复用及文字排除，展示原选区网页并等待用户逐页点“确认完成”；源图、选区或公共标记变化后重新确认
-- [ ] [crop] 初切参考图并记录嵌套关系；引用待生成公共组件的页面加 --allow-pending-shared
-
-## 公共素材定稿（全部页面选区复核后、重生前）
-
-- [ ] [shared] 以公共组件来源页的参考切片为输入一批重生，记录分组成员、尺寸依据和来源页；裁成独立透明 PNG，核对 ID／状态，必要时 Patchy 修整
-- [ ] [shared] 登记稳定组件 ID、reusable、状态、实际尺寸、来源、提示词和批次；manifest 的 screen_id 填来源页
-- [ ] [qa] 公共素材自检：自行看深浅底预览并叠回全部引用页，核对主体、效果边距、状态与遮挡；自检通过后制作带稳定编号的原切图／生成资源对比页
-- [ ] [stop] 公共素材人工审核：全部默认通过，用户只标不通过项并可备注；等待真实用户提交，保存批次、原图与成品哈希、逐项结果和备注，并登记 shared-assets；页面默认值和测试导出不算批准
-- [ ] [shared] 只重生用户标记的不通过项及受影响的派生项，保留编号和旧版本并复审；通过版本才入库供各页使用
-- [ ] [shared] 同一组件／状态／版本只有一个最终资源文件，各页真实引用同一路径和摘要、保留独立变换；九宫格和变暗遮罩按适用条件使用，不复制伪公共资源
-
-## 参考重生（每页，按组件组展开）
-
-- [ ] [library] 用 asset_library.py 建立或重建 asset-library.json（公共素材批次和已完成页面的最终 manifest）；每页单独审核，公共素材和其他页面已导出的元素设为 exclude 并以 library_ref 复用，不重复导出或生成
-- [ ] [repair-plan] 读取组件技能 references/restoration-workflow.md，记录保留设计、必须修复的瑕疵及父图保留／移除清单；核对未独立导出的底板与装饰
-- [ ] [generation] 小组件参考板及组内 ID／状态映射完整，使用“保留设计、修复提取瑕疵”具体提示词，不能保留裁切空洞和残边
-- [ ] [generation] 大底板明确单一外框、连续材质，无内嵌板／双层拼接；背景按清单保留未独立导出的结构
-- [ ] [generation] 小图分组实际参考生图，大图／背景单独生图并补全
-- [ ] [generation] 暂时失败／透明失败等待 5 秒后同参数最多重试 2 次，保留日志；鉴权／参数等错误停止，未解决项继续待办
-- [ ] [repair] 如需 Mask，保存输入／蒙版／API原图／独立合成图，核对实际尺寸与保护区；实际看图排除矩形接缝，失败不标通过；未使用则注明
-- [ ] [alpha] 原生透明失败后的具体备选方案和授权记录完整；chroma与不透明整图加轮廓蒙版不冒称原生透明，保留原图和提取策略
-
-## 再次裁切与 PNG 交付
-
-- [ ] [crop] 重生素材板自动检测并带 mapping 裁切；数量由脚本校验，逐个看切片核对 ID／状态
-- [ ] [crop] 数量不符、粘连或拆散时由 agent 修正检测、映射或选区并最多重试 2 次，必要时通过服务重新技术复核；保留日志与独立 JSON，失败保持未完成，不默认转交用户画框
-- [ ] [crop] 按实际主体定位，不以网格硬切；去除外围全透明像素，保留合理半透明边缘、完整轮廓及符合设计的阴影／发光效果，避免裁断；噪点阈值另记
-- [ ] [size] 默认不填 target_size；用本机 Patchy（/Applications/Patchy.app）按确认范围中的主体比例做必要修整并叠回检查，Patchy 不可用时保留待办，记录实际尺寸；仅显式选择短边对齐时启用对应缩放；保真分支另按主体登记核对实际尺寸和效果边距
-- [ ] [state] 逐项核对 normal／disabled／pressed 等与图片及组件契约一致，不能全写 default
-- [ ] [qa] 检查透明、缺口补全、粘连、文字残留、状态与跨页风格；深浅底检查杂色、黑块，Patchy 导入分片跳过全透明空片
-- [ ] [overlay] 实际看整页与原页并排预览，逐项核对父图保留清单、底板连续性、主体比例及遮挡层级；默认轻量流程按最终尺寸底部居中，保真分支按主体登记计算复用位置
-- [ ] [revision] 局部修改只替换对应稳定ID素材，另存版本并核对未改动文件哈希；新图／修整图／整页批准范围分别登记
-- [ ] [layout] agent 生成 v2 layout-draft.json：按原页面位置放置最终 PNG，组织语义命名的 GameObject 层级、空分组和文字；设置 parent_id、九点 anchor、局部 bbox，不使用素材板坐标
-- [ ] [layout] 登记公共 resources；同图复用 resource_id 并保留独立 Transform，设置需拉伸资源的九宫格边距；所有引用页同步使用
-- [ ] [layout] 每页提供已确认原图 source；按原图与页面契约恢复文字，核对文案、字体样式和层级，避免烘焙文字重复显示
-- [ ] [layout] 启动 layout_review_server.py；检查分组、重命名、父级、九点锚点、共享切片及保存恢复；原图透明度可调且不可选，0% 时文字完整，已有人工调整保留
-- [ ] [review] 用户要求 HTML 对比或执行保真分支时，按[原图、重组与组件审阅](../../skills/game-ui-component-breakdown/references/layout-review.md#原图重组与组件审阅)提供逐页原图／实时重组／组件、公共引用及必要开关；在浏览器实际检查，并记录布局与图片摘要
-- [ ] [review-package] 用户验收前完成可审阅 HTML、PNG、manifest、layout.json 与可解压候选 ZIP，标明待验收和已知问题；不提前登记用户 delivery
-- [ ] [stop] 一次交付验收：先保存 layout.json，取得 /api/layout 的 destination、layout_sha256、images_sha256，再展示该版本的拼接网页与交付内容；用户明确批准后，向 approvals.yaml 追加 delivery，保留原话并绑定 layout_path 和上述摘要，不拿后续版本的摘要代填
-- [ ] [layout] 引擎 JSON 复用绑定当前版本的用户 delivery 记录，不要求再点“确认布局”；核对层级、空节点、文字、锚点和公共九宫格与 layout.json 一致；修改后旧验收失效（不导出则注明不适用）
-- [ ] [package] 用户批准后发布最终 PNG／manifest／layout.json 和 ZIP，核对包内图片及布局与验收版本一致；默认不生成 Atlas
-
-## 登记与验收（未完成时持续保留提醒）
-
-- [ ] [register] 每个素材登记 ID、state、路径、真实尺寸、实际提示词、参考和版本来源；认可图片保存来源哈希与批准原文，不覆盖
-- [ ] [qa] 程序核验与视觉检查分别记录 passed／failed／pending／not-tested；PSD回读不代替Photoshop兼容测试，未测分支不得写通过
-- [ ] [register] 同步 component-contract、sprite-contract 和 asset-manifest 的 ID、状态与路径
-- [ ] [register] 失败素材标为 pending-generation／approved: false，保留重试证据
-- [ ] [qa] ZIP 可解压，PNG／manifest 与磁盘文件一致
-- [ ] [qa] 剩余限制和未解决的警告记在本文件末尾
-- [ ] [qa] 运行 validate_project.py --strict --delivery，记录命令和结果；正式交付检查失败项未解决前不得声称交付完成
-
-## 已知限制与警告
-
--
+- 程序核验（Programmatic）：
+- 视觉检查（Visual）：
+- 已知限制 / 备注：

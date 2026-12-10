@@ -1,99 +1,94 @@
-# 素材修复、尺寸修整与整页预览
+# 固定重生入口、局部蒙版修复与可选修整参考
 
-本规则供组件拆解阶段使用。默认仍采用轻量初切，不把精细抠图、逐像素轮廓或严格 IoU 变成前置门禁。目标是保留原设计、修复提取瑕疵，再以叠回页面的整体效果验收；不是无损复原被遮挡像素。
+> **默认流程已升级**：标准页面拆图请直接遵循 [直接拆图层与 1:1 还原拼接规范](direct-layer-splitting.md)（**优先直接调用 Agent 自身内置/当前可用的生图能力**，按 `layer-bg.txt` / `layer-element.txt` 拆图层 → `matte_extract.py` → `measure_layers.py` → `rebuild_and_verify.py`）。本文档补充可选 CLI 封装 `regenerate_asset.py` 的调用方式、局部蒙版编辑规则，以及旧版雪碧图/可选人工修整约定。
 
-用户要求按原图保真重组时，先执行[组件技能的保真分支](../SKILL.md#保真分支与独立审查)：区分固定画面与可换底资产，冻结主体、效果、裁剪范围及原页坐标。该分支的主体登记和验收要求优先于本页默认的“大致比例”“底部居中”规则；本页的工具约束、来源保存和失败处理仍适用。
+## 1. 素材归属与 KEEP / REMOVE 清单（严禁自编美术形容词）
 
-## 1. 先确定素材归属与修复范围
+调用生图前，为每个图层明确两份清单；**严禁自编视觉/材质/描边/光影/颜色/形状修饰词**（如 `"dark hairline contour"`、`"glossy 3D"`、`"深色立体描边"`），只写“**通用实体词 + 参考图中的精确位置**”与“**明确需要移除的内容**”，一切视觉外观 100% 忠实取自参考原图像素：
 
-每组记录组件 ID、state、稳定 region_id、参考路径、确认 bbox、主体大致比例，以及以下三份清单：
+- **KEEP（保留/生成目标）**：用通用实体词（`场景背景`、`弹窗底板`、`按钮底板`、`资源条胶囊`、`卡片底框`、`横幅底框`、`进度条底槽`、`进度条填充`、`开关底板`、`独立图标`、`角色主体`、`艺术字标题`、`徽章标签`、`装饰元素`）加位置指明提取对象。
+- **REMOVE（移除/清理）**：明确列出需彻底清除的动态文字/数字、子图标、相邻控件、背景与外投影。
+- 背景层必须对照完整原图逐项核对“独立导出的移除、未独立导出的保留”，防止遗漏或重复叠回。
 
-- **保留／生成目标**：本次独立输出的对象、结构、识别符号和需要补全的缺失部位，只描述内容及位置；外观由参考图和固定模板决定。
-- **修复／移除**：混入的底板和邻近组件、裁断边缘、人工矩形洞、背景色污染、非设计本意的黑边或毛刺。原设计的光影与边缘效果由固定模板负责保留，agent 不另写效果要求。
-- **留在父图**：没有独立导出的装饰、底座和结构，不因外观像 UI 就一并移除。
+## 2. 生图调用方式与可选 CLI 封装（`regenerate_asset.py`）
 
-背景尤其需要逐项列出移除与保留内容。例如进度条的轨道和填充已独立导出，而它下方的底板和旁边的装饰没有独立导出时，背景必须保留后两者。检查完整原页面，不能只看有洞的初切图。仅排除框是否有 asset_ref、对应素材会不会重新叠回，也要核对；不确定的归属先澄清，不静默删掉。
+**默认优先使用 Agent 自身内置的高保真图生图/拆图层工具**（如内置 `image-generator` / Nano Banana）：直接传入参考原图并套用下方 `layer-bg.txt` / `layer-element.txt` 提示词规范（同时把完整提示词写入 `prompts/components/`）。
 
-## 2. 固定素材重生提示词
+- **严禁静默降级到偏重绘的外部模型**：若当前子代理缺少内置 `image-generator` 权限，**不得**悄悄改用风格容易漂移的外部透明/贴纸重绘模型；应将生图任务委派给具备内置 `image-generator` 权限的子代理/会话（如带有 `image-generator` 的 `self` 子代理）。
+- **高保真色键优于低保真重绘**：当内置高保真 `image-generator` 仅输出不透明 `.jpg`/`.png` 时，用 `#FF00FF`（或非冲突纯色）色键 4 条铁律 + `scripts/matte_extract.py`（泛洪/反混合/去溢色/`--pad 0`）提取透明图层，其原图像素保真度远高于换用外部透明贴纸模型重绘。
 
-用组件技能里的 `scripts/regenerate_asset.py` 调用 `chatgpt-image-gen` 的 `image_gen.py`。下例从仓库根目录执行。将示例路径换成实际项目路径；`component` 和 `sheet` 默认同时传入目标裁片／素材板与对应的已确认原页面，目标放首位，原页面只提供材质、光照和归属上下文，不能用上一版生成图替代原图。
+仅当用户明确指定本地 OpenAI 兼容生图脚本（如 `chatgpt-image-gen` 或自定义 `image_gen.py`）且无内置高保真工具时，才按需使用可选 CLI 封装 `skills/game-ui-component-breakdown/scripts/regenerate_asset.py`，脚本会在调用前将完整提示词持久化到 `--prompt-record`：
+
+### 直接拆图层模式（默认推荐：局部裁切原位提取）
+
+先用 `scripts/matte_extract.py --crop-roi x,y,w,h --crop-pad 32 --crop-only` 无损裁出目标局部小图，再传入内置高保真 `image-generator`（或可选 CLI `--reference`）执行**原位提取（严禁移动、缩放、居中或重绘；原图无深色外框时不添加描边）**；若控件落在均匀底板内且无文字遮挡，直接用 `matte_extract.py --crop-roi x,y,w,h --pad 0` 原像素直抠即可，无需生图：
+
+- **`layer-bg`**（模板：[layer-bg.txt](regeneration-prompts/layer-bg.txt)）：生成不透明纯净场景底图，直接适用于内置生图工具或可选 CLI。
+- **`layer-element`**（模板：[layer-element.txt](regeneration-prompts/layer-element.txt)）：直接提取独立前景/UI 图层；默认输出原生透明 PNG，内置生图工具或外部接口仅出不透明 `.jpg`/`.png` 时直接在提示词中启用 `#FF00FF` 色键 + 4 条铁律（可选 CLI 传 `--chroma-key "#FF00FF"`，自动追加 4 条色键铁律，不再要求伪造 `--user-feedback`）。
+
+```bash
+# 纯净背景
+python3 skills/game-ui-component-breakdown/scripts/regenerate_asset.py layer-bg \
+  --image-gen <path/to/image_gen.py> \
+  --reference specs/<project-id>/assets/pages/home-final.png \
+  --keep "整幅场景背景" \
+  --remove "角色主体、艺术字标题、全部按钮底板、卡片底框、资源条胶囊、独立图标与文字及外投影" \
+  --output specs/<project-id>/layers/01_bg_scene_full.png \
+  --prompt-record specs/<project-id>/prompts/components/01_bg_scene_full.txt
+
+# 独立 UI 图层（原生透明，或加 --chroma-key "#FF00FF" 走色键兜底）
+python3 skills/game-ui-component-breakdown/scripts/regenerate_asset.py layer-element \
+  --image-gen <path/to/image_gen.py> \
+  --reference specs/<project-id>/assets/pages/home-final.png \
+  --keep "画面中部下方的按钮底板" \
+  --remove "按钮上的文字、页面其余全部元素与外投影" \
+  --output specs/<project-id>/layers_raw/08_btn_start.png \
+  --prompt-record specs/<project-id>/prompts/components/08_btn_start.txt
+```
+
+### 旧版裁片/素材板重生模式（兼容保留）
+
+当项目沿用旧版“初切参考切片 → 重生”或需要修补已有素材板时，继续支持：
+
+- `component`（[component.txt](regeneration-prompts/component.txt)）
+- `sheet`（[sheet.txt](regeneration-prompts/sheet.txt)）
+- `background`（[background.txt](regeneration-prompts/background.txt)）
 
 ```bash
 python3 skills/game-ui-component-breakdown/scripts/regenerate_asset.py component \
-  --image-gen "$HOME/.agents/skills/chatgpt-image-gen/scripts/image_gen.py" \
-  --reference specs/my-game/references/button-crop.png specs/my-game/assets/pages/approved-page.png \
+  --image-gen <path/to/image_gen.py> \
+  --reference specs/<project-id>/references/button-crop.png specs/<project-id>/assets/pages/approved-page.png \
   --remove "按钮中央的普通文字及其描边、投影" \
   --keep "完整按钮底板和原有边框" \
-  --output specs/my-game/assets/components/button-default-v1.png \
-  --prompt-record specs/my-game/prompts/components/button-default-v1.txt
+  --output specs/<project-id>/assets/components/button-default-v1.png \
+  --prompt-record specs/<project-id>/prompts/components/button-default-v1.txt
 ```
 
-根据参考图选择[单组件](regeneration-prompts/component.txt)（`component`）、[素材板](regeneration-prompts/sheet.txt)（`sheet`）或[背景](regeneration-prompts/background.txt)（`background`）。素材板记录成员与顺序的 mapping，传入对应的参考板。背景用带扣除区域的初切图。需要限定修复范围时，另传 `--mask`，让透明区覆盖已复核的扣除、清理和普通文字区域。
+仅当用户针对某素材明确提出修改意见时，使用 `--user-feedback` 原样附带用户反馈；不得由 agent 自行编造反馈。工具不可用时保存提示词记录并标记 `pending-generation`。
 
-扣除、遮挡和裁断留下的缺失区按参考图及邻近区域补全。底板上被扣掉的控件位置延续同一块底板的材质和光照。保留原设计的镂空、素材之间的间隔与外部透明。
+## 3. 大底板连续性与局部蒙版编辑（按需）
 
-脚本原样读取固定模板，统一负责还原参考图的感觉、材质、光照和风格。agent 根据已确认的选区、归属及 `text_regions`，通过可重复的 `--remove`、`--keep` 补充内容清单：`--remove` 写要剔除的对象和位置；`--keep` 写本次要生成／保留的目标、结构、识别符号和需补全的部位。补全仅恢复参考目标的缺失部分，不增加未经要求的新设计。
+1. **大底板必须是一块整体**：移除子卡片、价格钮、图标与文字后，应恢复连续表面与完整外框，不保留人工矩形洞或“板上贴板”的补丁接缝。若局部修补出现拼接感，直接重生成整板并另存版本。
+2. **局部蒙版编辑（可选）**：仅需限定原图局部修复范围时，传入与首张参考图同尺寸的 PNG `--mask`（Alpha=0 可编辑，Alpha=255 保护）：
+   - 保存输入、Mask、完整提示词、API 原始输出与合成图；
+   - API Mask 只是引导，不能保证保护区像素逐点不变；若严格要求保护区不变，在输出尺寸一致前提下按 Mask Alpha 程序合成，并看图检查接缝（保护区差值为 0 仍可能有色差/纹理接缝）；
+   - 二值 Mask 不能替代精细抠图（Matting），透明去底统一走 `scripts/matte_extract.py`。
 
-agent 只描述“是什么、在哪里、剔除还是保留／补全”，不得追加图片效果要求，包括配色、渐变方向、材质、画风、立体感、光向、高光、倒角、厚边、阴影强度或渲染方式；这些交给固定模板和实际参考图。不得重写固定模板，也不得把自拟效果描述放进内容清单或冒充 `--user-feedback`。例如可写“移除中央‘Level 2’及其附属描边、投影；保留完整按钮底板”，不可写“加强左上高光、加深底部厚边、做成更立体的塑料按钮”。移除对象的附属描边、投影属于清理范围，不是对保留素材的效果调整。
+## 4. 透明失败与色键回退
 
-内容清单优先于模板默认的去字与子组件清理规则，不覆盖模板的外观还原要求；确无对应项可省略该参数，不能省略已知需移除的内容。素材板的每条清单须指明对应成员和位置，不能把一件的去除要求应用到整板。
+- 优先请求原生透明 PNG，并核验真实 Alpha 与深浅底边缘（防黑底、低 Alpha 色雾与未抠净矩形底）。
+- 暂时性错误或透明校验失败时，按总控规则等待 5 秒后同参数最多重试 2 次。
+- 若自身内置高保真生图工具（如内置 `image-generator`）本身仅返回无 Alpha 的不透明 `.jpg`/`.png`，**严禁降级换用偏重绘的外部透明贴纸模型**，而是直接在提示词中采用 `#FF00FF`（或与主体不冲突的纯色）+ 4 条铁律（使用可选 CLI 时传 `--chroma-key "#FF00FF"`）生成平坦纯色底图，再由 `scripts/matte_extract.py` 执行边界泛洪 + 封闭孔洞泛洪 + 1–3px 反混合去溢色 + `--pad 0` 紧贴裁切，保留原始生图与抠图版本，如实记录 `matte_mode: chroma-key`。
 
-例如资源栏底板可指定移除左侧资源图标、中间数量文字和右侧加号，保留完整底板；道具卡底板可指定移除标题、道具图标、等级加成和完整价格按钮，保留卡片底板并补全原来被遮挡的区域。图标则保留自身完整结构和识别符号，只移除混入的底板、页面背景或相邻组件；钱袋上的货币符号不作为普通文字去掉。
+## 5. 尺寸缩放与可选人工修整
 
-实际参考仍由 agent 选择：目标裁片／素材板在前，已确认原页面在后，必要时附蒙版，传入尺寸和版本路径。只有用户明确给出针对该素材的反馈时，才另传 `--user-feedback` 原样引用；不得由 agent 扩写、推断或润色成效果要求。单个组件有反馈时单独重生，整组反馈仅用于对应素材板。自检发现内容残留时先修正对应清单、参考图或蒙版，不通过改写质感描述补救。
+- **默认跨平台方案**：使用 `scripts/matte_extract.py --pad 0` 紧贴裁切 + `scripts/measure_layers.py` 1px 测量 + `scripts/rebuild_and_verify.py` 精确缩放输出 `layers_1to1/`。无需任何特定操作系统软件。
+- **可选人工精修**：若设计师在 macOS 上安装了 `/Applications/Patchy.app`（或 Photoshop/Figma 等外部工具）并主动要求人工微调某些复杂边缘或圆角中段，可作为可选后处理；修改后须重新跑一次 `matte_extract.py --key-color native-alpha --pad 0` 与 `rebuild_and_verify.py`，更新版本、哈希与验收预览。Patchy **不再是**工作流前置或阻塞依赖。
 
-每次请求用独立的版本输出与 `--prompt-record` 路径，脚本在调用生图前保留完整请求词。需要重试且仍无可用结果时，按总控规则保持生图参数，另存当次文件。工具不可用时保留提示词记录，项目状态记为 `pending-generation`。
+## 6. 交付前看图核对
 
-审阅清理结果时默认展示原始生成 PNG 或只由这些 PNG 排列的素材总览，不叠加布局文字和子组件。整页组装另行标注并单独展开；文字、图标、加号和价格按钮可能来自布局，不能据组装图判断底板是否去除干净。
+交付前必须区分并分别记录**程序检查**与**视觉看图**结论：
 
-## 3. 大底板必须是一块整体
-
-固定模板要求底板恢复成一块连续表面并保留原外框。用复核后的裁片或蒙版标明叠在底板上的子卡片、价格牌、按钮及其阴影。检查第二层内框、内嵌板、分区和补丁边界是否符合原设计。
-
-看图检查四边、顶部转角、木纹方向与光照是否连贯。若局部合成形成“板上贴板”，优先整张重生成该底板，不继续叠补丁掩盖接缝。整图生成不代表允许改掉原比例、边框或新增装饰。
-
-## 4. 蒙版编辑
-
-用蒙版限定局部修复范围。蒙版是与首张 PNG 同尺寸的独立 PNG，Alpha=0 可编辑，Alpha=255 保护。小图需要补到合法画布时，记录坐标、缩放或补边并同步变换蒙版。
-
-- 保存输入、Mask、完整提示、API 原图、独立合成图和版本关系；调用工具的尺寸、编码等约束以其当前说明为准。
-- API Mask 只是引导，不保证保护区不变。需要保护时，确认输出与输入尺寸／坐标一致，再按 Mask Alpha 程序合成；尺寸不符不得静默拉伸。
-- 合成后分别检查保护区像素和视觉接缝。保护区变化为0仍可能存在颜色、纹理、结构或矩形拼接，不能仅以像素核验宣布修复成功。
-- 硬蒙版接缝明显时，可按实际边缘调整编辑过渡范围，或改用看图通过的完整生成结果；另存新版本、记录选择理由，并撤销对该版本“保护区逐像素不变”的声明。
-- 二值 Mask 不能保证去掉已保护的脏边，不等于 matting；透明或半透明污染只做必要修整，无法安全清理时如实标待修复。
-
-## 5. 透明失败与去底
-
-默认优先原生透明，核验真实 Alpha，再在深浅底看边缘。Alpha 存在、CLI 返回0不能证明没有大片黑底、低 Alpha 色雾、品红残色或矩形底板。
-
-暂时失败或透明校验失败时按[总控的生图规则](../../game-ui-workflow/SKILL.md)重试（等待 5 秒、同参数最多 2 次，不换 provider、model 或透明模式）。
-
-重试失败后标 `pending-generation`。用户明确授权下列任一方案时，可在受影响素材的新版本传 `--opaque`，并通过 `--user-feedback` 原样记录针对本次不透明中间图的要求。
-
-- 纯色底生成后 chroma 去底：保留 API 原图与去底图，明确为本地去底，检查色溢和误删。
-- 普通不透明画布上生成完整主体，再用本机 Patchy 的外轮廓／路径 Alpha 蒙版去掉外围：这是独立的提取方案，不是原生透明或 chroma。简单圆角板可用近似轮廓，记录边界、圆角、羽化／采样和工具；只改变外围，不把别的图贴进内部。检查白边和裁断。
-
-不得把其中一种方案的授权泛化为可自动换模型、任意去底或覆盖旧图。未获授权的替代方案保留建议并继续无依赖工作。
-
-## 6. 修尺寸与重新拼装
-
-先根据生成图实际主体定位裁片，不能按参考板格子或四象限硬切跨格主体。最终裁切直接使用 `--trim-transparent --padding 4`：只裁四周整行／整列 Alpha=0 的留白，随后在四边各补 4 px 透明 padding，一次输出最终 PNG；内部透明洞及所有半透明边缘均保留。此操作与切图一并完成，先于素材入库、布局定位和九宫格切线确认；若尺寸修整改变了画布，最终保存时仍须满足相同裁边与 padding 规则。低 Alpha 噪点阈值清理须另记策略，不能冒称只删了 Alpha=0。默认不填 target_size。
-
-尺寸修整统一使用本机安装的 Patchy（`/Applications/Patchy.app`），不使用缓存目录等其他位置的副本，也不换用其他编辑器。通过会话中已配置的 Patchy 工具，或它自带的本地 MCP 连接器 `/Applications/Patchy.app/Contents/MacOS/patchy-mcp` 操作；开始前按随附的 `Contents/Resources/ai/patchy-control/SKILL.md` 依次调用 `get_info`、`get_help`（`workflow`、`api`）和 `get_state`，API 以当前安装返回的帮助为准。Patchy 未安装、连接失败或调用出错时停止修整，把该项标记待处理并说明原因；不改用 Pillow 等图像处理脚本代替，也不把脚本结果记成 Patchy 操作。记录 Patchy 版本、执行的脚本和返回结果。
-
-按原确认范围及主体比例或用户明确尺寸修整：
-
-- 图标、商品等复杂主体等比缩放，按需透明画布定位。
-- 规则按钮、横条保留端帽／圆角，中段调整长度；面板可按九片保边框，检查接缝和纹理压缩。
-- 导入分片前跳过全透明空片，避免出现黑块。
-- 保存原生成图、裁片、修改图、变换记录；需要可编辑工程时保存分层工程，原参考层隐藏，不能误出现在成品里。PSD 回读一致不等于 Adobe Photoshop 兼容性已验证。
-
-局部修改时只替换受影响素材，按稳定ID更新路径和实际尺寸；保留上一版。未受影响文件直接沿用，声明“未变”时用文件哈希／字节核对，不顺便重生成或重复缩放。
-
-默认轻量流程保留原 bbox 和复用关联，用最终实际尺寸计算底部居中落点：`left=x+w/2-W/2`、`top=y+h-H`。保真分支按[布局审核的主体登记规则](layout-review.md)计算落点：每次裁边、修整后重测最终 PNG 中的主体范围，记录实际 `rendered_body`，不再按 PNG 外框底部居中。层级先父后子，检查遮挡；复用空位不因大小不同而自动拉伸。
-
-## 7. 看图后才提交预览
-
-实际查看整页与原页并排对比，检查：保留清单是否齐全、大底板是否单体连续、主体完整、状态可辨、尺寸与复用位置合理、无明显黑块／接缝／色边／残片。默认轻量流程以整体比例接近为准，不增加精细分割和逐像素匹配门禁；保真分支另按约定的主体偏差、无字图形区域和视觉检查验收，不以“大致接近”代替。
-
-另外记录尺寸、Alpha、来源SHA、PNG与布局一致性、ZIP CRC／字节；若有PSD，记录回读和未测试的兼容性。程序检查与视觉检查分别写 passed／failed／pending／not-tested。缺失、失败与未测项在预览和报告中明确标注；新生成图、修整图、整页预览的批准范围分别记录，不把旧批准沿用到新结果。用户认可后保存对应图片、实际提示词、参考、来源哈希及批准原文，后续不得覆盖。
+- **程序检查**：文件存在、真实尺寸、Alpha 通道、`pad=0` 边界、对称性校验、`verification_report.json` 哈希与 `validate_project.py --strict --delivery`。
+- **视觉检查**：查看 `verification/comparison_side_by_side.png`、`verification/zoom_verify_*.png` 与离线 `verification/rebuilt_preview.html`（50% 原图叠加无重影、深浅底无品红边/黑块、文字区干净、遮挡 `zIndex` 正确）。
+- 局部返工只替换受影响图层并另存新版本，保留旧版与未改动文件哈希，重跑 `rebuild_and_verify.py` 刷新验收包。

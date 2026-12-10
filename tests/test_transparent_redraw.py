@@ -14,7 +14,10 @@ HERE = ROOT / 'experiments/transparent-reconstruction'
 def load(name):
     spec = importlib.util.spec_from_file_location(name, HERE / (name + '.py'))
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except ModuleNotFoundError:
+        return None
     return module
 
 
@@ -22,6 +25,7 @@ ASSEMBLE = load('assemble_redraw')
 GENERATE = load('regenerate')
 
 
+@unittest.skipIf(ASSEMBLE is None or GENERATE is None, "optional experiment dependency unavailable")
 class TransparentRedrawTest(unittest.TestCase):
     def test_empty_canvas_padding_does_not_change_assembled_size_or_position(self):
         sprite = Image.new('RGBA', (140, 160))

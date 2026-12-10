@@ -1,113 +1,96 @@
 ---
 name: game-ui-workflow
-description: Orchestrates game UI work from either user-approved page images or art references and wireframes, through user selection of generated concepts, approved visuals, component regeneration, final slicing, PNG ZIP packaging, registration, and validation. Use for coherent game UI projects, reconstruction, and asset delivery.
+description: Orchestrates game UI work from either user-approved page images or art references and wireframes, through optional concept generation, direct AI layer splitting, automated matte extraction, 1px measurement, 1:1 reconstruction with triple visual verification, and strict delivery validation.
 ---
 
 # 游戏 UI 总控工作流
 
 把对话需求转换成可复现的 UI 项目。项目事实必须写入 `specs/<project-id>/`；不要仅保留在对话中。
 
-本文件只规定阶段顺序、停顿点和跨阶段规则。每个阶段怎么做以对应技能为准，这里不重复。
+本文件只规定阶段顺序、停顿点和跨阶段规则。各阶段执行细则以对应技能为准，这里不重复。
 
 ## 快速路由
 
 根据请求选择最小充分路径：
 
-- 游戏策划、PRD、交互逻辑、生图前需求 → `game-ui-product-design`
-- 规范、设计系统、统一风格 → `game-ui-specification`
-- 页面清单、功能扩展、玩家旅程 → `game-ui-extension`
-- 完整单页、原型视觉、页面生图 → `game-ui-page-generator`
-- 透明组件、公共素材、素材拆解 → `game-ui-component-breakdown`
-- 选区人工审核、雪碧图、单元素 PNG、切片打包 → `game-ui-sprite-sheet-splitter`
-- 按需单独请求 9-slice 或引擎 JSON → `game-ui-asset-pipeline`（默认流程不打包 Atlas）
+- 游戏策划、PRD、交互逻辑（按需）→ `game-ui-product-design`
+- UI 规范、设计契约 → `game-ui-specification`
+- 页面清单、玩家旅程、扩展页面（按需）→ `game-ui-extension`
+- 画风与线框驱动的单页概念生成 → `game-ui-page-generator`
+- **页面直接拆图层、透明素材提取与 1:1 还原拼接（默认主路径）** → `game-ui-component-breakdown`
+- 可选/旧版：合并雪碧图切片、手工网页选区或 ZIP 打包 → `game-ui-sprite-sheet-splitter`
+- 按需：9-slice、引擎 JSON（Unity/Cocos/Godot）或 Atlas → `game-ui-asset-pipeline`
 - 完整项目或多阶段交付 → 按本工作流依次编排
 
-用户明确要求单阶段时，不强迫执行完整流程；但要读取已有契约。策划、PRD 和页面延展是按需使用的可选步骤，不是生图的前置条件。
+用户明确要求单阶段时，不强迫执行完整流程，但要读取已有契约。策划、PRD、页面延展、雪碧图手工选区和 Atlas 均按需使用，不是默认前置或产物。
 
 ## 两种入口
 
-- **用户提供已确认原图**：用户明确指定某张页面用于拆解／还原时，登记实际源图与用户指令，从原图提取已有画风、布局、文字、功能及公共元素。无需另补生图用的画风参考或线稿；完成契约与来源登记后跳过阶段 3～5，进入阶段 6。
-- **用户提供画风与线稿／线框图**：先完成设计约束，按阶段 3～5 生成完整页面候选，展示对比并等待用户选稿；按反馈细化或直接采用。选定并验收后的页面成为拆解原图，agent 的推荐和技术自检不能代替用户选稿。
-
-两种入口共用阶段 6 及之后的拆解、素材取得、主体登记、重组与交付流程。按原图保真处理时均使用保真分支；减少拆解环节的重复确认不等于取消生成入口的选稿。
+- **入口 A — 用户提供已确认原图（最简路径）**：登记源图路径、分辨率与用户明确指定拆解/还原的原话后，**直接跳过阶段 3–5 进入阶段 6（直接拆图层与 1:1 还原）**。Steps 1–6 全自动连续执行，直到最终 **交付验收** 才停下等用户。
+- **入口 B — 用户提供画风参考与线框图**：先完成设计约束确认（阶段 2），按阶段 3–5 生成完整页面候选、等待用户选稿并验收，定稿后的页面再进入阶段 6 拆图层与 1:1 还原。
 
 ## 流程总览
 
 | 阶段 | 做什么 | 停下等用户 | 执行技能 |
 | --- | --- | --- | --- |
-| 1 输入 | 按入口收集已确认原图，或画风参考与每页线稿／线框图；记录页面清单、文字功能及设计分辨率 | 缺输入时 | 本文件 |
-| 2 约束与清单 | 从原图或画风与线框提取约束及公共素材清单；生成入口选锚点页 | **约束确认**（全项目一次；已确认原图复用授权） | `game-ui-specification` |
-| 3 锚点页 | 默认生成 A／B／C → 选稿 → 细化或直接采用 → 验收，定下视觉规则 | **选稿**、**验收** | `game-ui-page-generator` |
-| 4 公共参考板 | 从锚点页裁出公共元素、缺的低细节补画，排成带 ID 的参考板；只供生成页面参考，不做最终素材 | 无（随下一批选稿展示） | `game-ui-component-breakdown` |
-| 5 其余页面 | 默认每页按已选方向生成一套；用户要求比较或有实质设计分歧时才增加候选 | 多候选时**选稿**；每页**验收** | `game-ui-page-generator` |
-| 6 拆图与重生 | 逐页选区复核 → 初切参考 → 公共素材生成 → 人工对比审核 → 定稿入库 → 逐页分组重生 → 自动裁切 → Patchy 修整 → 叠回检查 | **选区网页人工确认**（每页）；**公共素材审核**（默认通过，只标不通过与备注） | `game-ui-component-breakdown`、`game-ui-sprite-sheet-splitter` |
-| 7 素材拼接 | 用最终 PNG 生成可编辑网页，调整位置、尺寸与层级，保存 layout.json | 无；并入交付验收 | `game-ui-component-breakdown` 的素材拼接审核 |
-| 8 交付 | 命名、登记、ZIP、校验；按需输出引擎 JSON | **交付验收（含布局）** | `game-ui-sprite-sheet-splitter`、按需 `game-ui-asset-pipeline` |
+| 1 输入 | 收集已确认原图，或画风参考与每页线框图；记录页面清单、文字功能与设计分辨率 | 缺必要输入时 | 本文件 |
+| 2 约束与清单 | 提取画风/页面约束与跨页公共元素清单；入口 B 选锚点页 | **约束确认**（仅入口 B 一次；入口 A 复用授权） | `game-ui-specification` |
+| 3 锚点页（仅入口 B） | 默认生成 A/B/C → 选稿 → 细化或直接采用 → 验收 | **选稿**、**页面验收** | `game-ui-page-generator` |
+| 4 公共参考板（仅入口 B） | 从锚点页裁出公共元素排成参考板，仅用于生成其余页面对齐风格 | 无 | `game-ui-component-breakdown` |
+| 5 其余页面（仅入口 B） | 默认每页沿用已选方向生成一套；需比较时才增加候选 | 多候选时**选稿**；每页**页面验收** | `game-ui-page-generator` |
+| 6 直接拆图层与 1:1 还原 | Step 1 图层清单 → Step 2 AI 直接拆纯背景+前景层 → Step 3 `matte_extract.py`（泛洪/反混合/去溢色/`pad=0`）→ Step 4 `measure_layers.py`（1px 实测）→ Step 5 `layers/` + `layers_1to1/` + `layout.json` → Step 6 `rebuild_and_verify.py` 三重可视化验收（含离线 `rebuilt_preview.html` 并排/叠加/卷帘实时散图拼装对比；多页项目同步建 `contracts/asset-library.json`、汇总多页 v3 `layout.json` 并运行 `--build-overview` 生成 `verification/all_pages_overview.html`） | 无（多页项目仅当用户要求中途审核公共素材时停） | `game-ui-component-breakdown` |
+| 7 交付与按需导出 | 展示三列对比图、局部放大图、可点击离线 HTML 预览链接（单页 `verification/rebuilt_preview.html`；多页 `verification/all_pages_overview.html` 及各页 `rebuilt_preview.html`）与素材包；验收后打包、按需导出引擎 JSON 并跑严格校验 | **交付验收（含布局）** | `game-ui-component-breakdown`、按需 `game-ui-asset-pipeline` |
 
 ## 停顿规则
 
-只在下列节点停下等待用户，每个节点用一条消息把需要决定的事问全；同一阶段有多页待决定时合并成一条消息，每页仍各记一条确认：
+只在以下节点停下等待用户；同一阶段有多页时合并为一条消息，每页分别记账：
 
-1. **约束确认**（项目一次）：固定结构、允许探索的区域、公共素材清单和锚点页。之后新增页面或改线框，只确认变化部分。用户提供已确认页面时跳过此停点：以用户明确指定源图的指令为依据追加 `constraints`，从该图提取清单；存在歧义的部分单独询问。
-2. **选稿**（仅有多个候选时停）：问清选哪套、保留或修改什么、细化还是直接采用。单候选不单独设选稿停点；用户明确直接采用时，同一原话可同时记录选稿和验收。
-3. **页面验收**（生成入口，每页可多页一起验）：最终页面与公共参考板对照，检查公共元素一致；单候选仍须用户明确验收。原图入口复用用户对未改动源页的明确授权。
-4. **选区审核**（每页）：候选切分、公共组件与引用准备好后，展示原选区网页。用户可调整，点击“确认完成”后才可初切。
-5. **公共素材审核**（每批）：公共素材生成并自检后，展示带稳定编号的“原始切图／生成资源”对比页，等待用户审核。全部默认通过，用户只标记不通过项并填写备注；也可给通过项备注。收到用户提交的本批结果或明确完成审核的决定后，只重生不通过项，保留其余素材。具体见[公共资源人工审核](../game-ui-component-breakdown/references/shared-resource-review.md)。
-6. **交付验收**（打包前）：一并展示最终素材、拼接网页和文字排版，请用户验收这一版本。该次验收同时覆盖布局，记录所展示版本的布局与图片摘要后即可按需导出引擎 JSON，不要求用户再点击网页按钮。
+1. **约束确认（仅入口 B，项目一次）**：确认固定结构、探索范围、公共素材清单与锚点页。入口 A 直接以用户指定源图的原话追加 `constraints`。
+2. **选稿（仅入口 B 且多候选时）**：问清选哪套、保留/修改项、细化还是直接采用。单候选不单独停选稿；用户明确直接采用时，同一原话同时记录 `page-selection` 与 `page-final`。
+3. **页面验收（仅入口 B）**：对照线框与公共参考板验收最终页面。入口 A 复用用户对源页的明确授权。
+4. **公共素材中途审核（可选，仅多页项目且用户要求时）**：按 [shared-resource-review.md](../game-ui-component-breakdown/references/shared-resource-review.md) 展示编号对比页（默认通过，只标不通过项与备注）。单页或快速直拆不设此停点。
+5. **交付验收（必需，打包/导出前一次完成）**：一并展示 `verification/comparison_side_by_side.png`、`verification/zoom_verify_*.png`、**离线可点击 HTML 实时散图拼装对比页**（单页交付 `verification/rebuilt_preview.html`，支持并排 / 叠加 / 卷帘实时散图拼装与原图对比；多页项目额外构建并交付 `verification/all_pages_overview.html` 总览台，含页面实时拼装对比与公共散图池跨页跳转）、`layers/`、`layers_1to1/` 与 `layout.json`。一次验收同时覆盖素材、文字与布局，不要求再点网页按钮。
 
-布局技术复核通过后继续。选区网页必须由用户确认，agent 不得代点或通过 API 代交。公共素材生成后的人工对比审核是独立停点；页面初始“默认通过”、自动保存和 agent 测试导出均不构成用户提交。
+其余步骤（图层规划、AI 拆图、自动抠图、1px 测量、拼接预览、对称校验与任务更新）全自动连续执行。技术检查通过不等于用户批准，不得提前将交付包标为 `approved`。
 
-其余步骤展示结果后直接继续，用户可随时打断：解析细节、候选对比图、去重与复用报告、初切参考、重生素材板、第二轮裁切、Patchy 修整记录、叠回检查和任务更新。技术检查通过不等于用户批准，不据此把页面或交付包标为 `approved`。
+**长期授权**：用户说过“后续页面照此处理”一类的话后，记入 `spec.md`，后续不再重复询问细化还是直接采用，但多候选方向与最终验收仍由用户决定。
 
-必要输入缺失、素材归属／设计意图不明，或需要改变已确认的设计与范围时才询问。裁切数量不符、粘连、拆散等技术问题先修正检测、映射或选区，最多重试 2 次；仍失败则记录证据并保留未完成，继续不依赖它的工作，不能强行通过。生图失败按下文重试规则处理。修复产物另存版本，不覆盖已批准资源。
+## 确认记录（`contracts/approvals.yaml`）
 
-**长期授权**：用户说过“后续页面照此处理”一类的话后，后面的页面不再重复问“细化还是直接采用”，按授权执行；把原话记入 `spec.md`。多个候选仍由用户选方向，单候选仍需用户验收；选稿与验收可在同一条消息完成，但授权不能代替用户对新页面的决定。
+用户每次在停顿节点明确确认后追加一条（只增不改，`quote` 必须写用户原话，不得改写或编造）：
 
-不代替用户做决定：推荐不等于选稿；多候选时仅表达偏好的选稿不等于验收。单候选时用户明确直接采用可在同一条原话中完成选稿和验收。自动保存不等于确认。
+| gate | 对应节点 | target | 关键绑定字段 |
+| --- | --- | --- | --- |
+| `constraints` | 约束确认 | `project` | `quote` |
+| `page-selection` | 选稿（入口 B）或源图授权（入口 A） | 页面 ID | `asset`、`asset_sha256`、`quote` |
+| `page-final` | 页面验收（入口 B）或源图授权（入口 A） | 页面 ID | `asset`、`asset_sha256`、`quote` |
+| `shared-assets` | 公共素材中途审核（多页可选） | 批次 ID（如 `shared-v1`） | 审核清单与结果路径、`quote` |
+| `delivery` | 交付验收（含布局） | 交付包 ID | `asset`、`asset_sha256`、`layout_path`、`layout_sha256`、`images_sha256`、`quote` |
 
-## 确认记录
+- `delivery` 的 `layout_sha256` 与 `images_sha256` 直接读取 `verification/verification_report.json`（若使用了可选交互布局服务，则读取 `/api/layout` 快照）。布局或图片变更后旧记录自动失效。
+- 试跑/自动化测试中父会话代答的决定必须标 `source: test`（省略即 `user`），仅用于推进验证，不能让页面或交付包标 `approved: true`。
 
-用户每次在停顿节点明确确认后，向 `contracts/approvals.yaml` 追加一条，`quote` 写用户原话：
+## 记录位置（单一事实来源）
 
-| gate | 对应节点 | target |
-| --- | --- | --- |
-| `constraints` | 约束确认 | `project` |
-| `page-selection` | 选稿（含细化／直接采用的选择） | 页面 ID |
-| `page-final` | 页面验收 | 页面 ID |
-| `shared-assets` | 公共素材人工对比审核（有公共素材批次时必需） | 素材批次，如 `shared-v1`，绑定审核清单与提交结果 |
-| `delivery` | 交付验收 | 交付包 ID |
-
-`page-selection` 和 `page-final` 必须写 `asset` 与 `asset_sha256`：分别绑定被选中的候选图／被验收的最终页面 ID 及该文件当时的 SHA-256。保留什么、修改什么、细化还是直接采用，以 `quote` 中的原话为准，不在别处再写。只增不改；修改后重新确认就再追加一条。选区人工审核不记在这里，由审核服务写入选区 JSON（见切图技能）。
-
-交付前保存 `layout.json`，读取审核服务 `/api/layout` 返回的 `destination`、`layout_sha256`、`images_sha256`，保留本次展示的快照。收到用户明确验收后，将这些值分别作为 `layout_path`、`layout_sha256`、`images_sha256`，并将交付包 ID 与文件 SHA-256 写入 `asset`、`asset_sha256`，连同用户原话追加到 `delivery` 记录。不得事后用修改后的摘要替换被验收的快照。该记录满足布局确认，不需要再点按钮；布局、图片或交付包变化会使旧记录失效。具体操作见[素材拼接审核](../game-ui-component-breakdown/references/layout-review.md)。
-
-原图入口省略候选生成，但保留来源与批准记录：用户明确指定该图用于拆解／还原的原话可作为 `constraints`、`page-selection` 和 `page-final` 的依据，后两项引用该源图的 manifest ID。已有有效记录直接复用，不为补齐登记而重问。只上传图片、提供画风参考或线稿，不构成对最终源页的批准；不得伪造候选生成过程或用户决定。
-
-试跑或委派测试时，父会话代答的决定也记在这里，加 `source: test`（省略即 `user`），不另造字段。测试决定只让流程继续：页面和交付包要标 `approved`，必须有 `source` 为 `user` 的记录。
-
-`validate_project.py` 检查审批记录格式、资产 ID 与页面归属、必需 gate，以及 approved 页面／交付包是否有用户记录。`--delivery` 还核对选稿、页面验收和交付记录绑定的当前文件哈希及布局／图片快照；存在 `asset-library.json` 时，核对每个公共素材是否对应真实提交且通过的审核批次。记录由 agent 填写，校验可发现漏记、过期和版本不符，不能证明用户确实说过；`quote` 不得改写、概括或补写。
-
-## 记录位置
-
-每类事实只记在一个文件里，其他文件需要时写路径或 ID，不抄写内容。读的时候也只读这一处。
+每类事实只记一处，其他文件仅写路径或 ID：
 
 | 事实 | 只记在 |
 | --- | --- |
-| 项目定位、输入文件路径、页面清单、本次范围、长期授权 | `spec.md` |
-| 每页的线框来源、固定结构、文字功能、可探索范围 | `contracts/screen-contract.yaml` |
+| 项目定位、输入原图/参考路径、页面清单、范围与长期授权 | `spec.md` |
+| 每页的源图/线框、固定结构、文字功能、可探索范围 | `contracts/screen-contract.yaml` |
 | 画风规则、参考尺寸、安全区 | `contracts/style-contract.yaml` |
-| 公共素材清单与组件定义 | `contracts/component-contract.yaml` |
-| 用户确认原话（含选稿、修改意见、处理方式） | `contracts/approvals.yaml` |
-| 图片路径、状态、版本、尺寸、实际参考图、来源图 | `contracts/asset-manifest.yaml` |
-| 发给模型的提示词 | `prompts/` 下每页／每组一个文件 |
-| 最终素材的页面落点、宽高、层级 | `layout.json`（草稿为 `layout-draft.json`；交付记录在 approvals.yaml 绑定该版本摘要，兼容旧网页确认） |
-| 进度、核对结论、校验结果、剩余限制 | `tasks.md` |
+| 图层/组件定义与跨页复用清单 | `contracts/component-contract.yaml` |
+| 用户确认原话与哈希绑定 | `contracts/approvals.yaml` |
+| 资产路径、状态、版本、尺寸、SHA-256 与来源链 | `contracts/asset-manifest.yaml` |
+| 发给生图模型的提示词 | `prompts/` |
+| 1:1 最终坐标、层级 `zIndex`、文字层与可选九宫格 | `layout.json` |
+| 阶段进度、程序核验指标、视觉看图结论与已知限制 | `tasks.md` |
 
-`research.md`、`plan.md`、`quickstart.md` 和策划文档（`gdd.md`、`prd.md`、`interaction.md`）按需使用，默认不建：用户要求保留分析过程、排期路线、复现说明或策划方案时，用 `init_project.py <project-id> --with <文档名…>` 建立，只写上表没有覆盖的内容。校验不要求它们存在。
+`gdd.md`、`prd.md`、`interaction.md`、`research.md`、`plan.md`、`quickstart.md` 按需用 `init_project.py <project-id> --with <文档名…>` 创建，默认不建。
 
 ## 汇报格式
 
-每个阶段开始时用一两句话说明目标、要读的输入和要写的文件。停下等待时输出：
+停下等待用户时输出：
 
 ```text
 当前步骤：
@@ -119,132 +102,66 @@ description: Orchestrates game UI work from either user-approved page images or 
 可直接复制的下一步调用文本：
 ```
 
-不停顿的步骤只报一行进度和产物路径。校验结果和核对结论写进 `tasks.md` 对应条目的证据里，不为每个停顿节点另建校验或核验报告文件。
+不停顿的步骤只报一行进度与产物路径；核验结论写入 `tasks.md`。
 
-## 程序状态与原图续跑
+## 程序状态与初始化
 
-完整项目有契约后，开始、恢复或更新阶段证据时先用 `status`。已授权原图完成选区人工审核后用 `resume`：
+新项目使用小写字母、数字和连字符 ID 初始化：
 
 ```bash
+python3 scripts/init_project.py <project-id>
 python3 scripts/workflow.py status specs/<project-id>
-python3 scripts/workflow.py resume specs/<project-id>
 ```
 
-- `status` 只读。查看 JSON 中的 `pages` 和 `next`，按页面清单顺序报告第一个待办。`ready` 可运行，`needs-agent` 交给对应技能，`needs-user` 等待对应的用户决定，`missing-input` 补齐输入，`complete` 表示该步已通过。工作流依据契约、实际文件和审批记录，`tasks.md` 用于记录进度和证据。
-- `resume` 自动对已登记、已明确授权且选区复核有效的原图裁出**参考切片**。按页面独立推进；同一源图和选区版本复用已有切片，变更或损坏时另存到 `references/crops/`。读取 `manifest` 找到切片，记录到对应任务。生成入口的参考切片仍用现有切图脚本；输出里的 `manifest` 所在目录用作 `--output-dir`，`package` 用作 `--zip`，有待生成公共素材时加 `--allow-pending-shared`。
-- 选区从 `review-pages.json` 所列路径读取；没有该页配置时，单页读取 `sprite-regions.json`，多页读取 `regions/<screen-id>.regions.json`。先通过选区审核服务写入复核记录。
-- 出现 `regenerate-shared` 时，将 `regenerate` 中的拒绝项交给重生技能，只有真实用户备注才随该素材的新版本追加，保留已通过的素材。交付仍按当前布局、图片及 ZIP 的摘要请求验收。Agent 负责补证据、选区和视觉制作，用户负责现有验收节点。
+- `init_project.py` 自动创建 `spec.md`、`tasks.md`、`contracts/`、`prompts/`、`assets/`、`layers/`、`layers_1to1/`、`verification/`。
+- `workflow.py status` 只读判定每个页面的下一待办（支持直接拆图层路径，不再强制要求旧版 `sprite-regions.json`）。
+- 已有项目先读 `spec.md`、`tasks.md` 和相关契约，续跑不覆盖已有成果。
 
-## 执行效率
+## 阶段执行要点
 
-- 进度只记在 `tasks.md`，不再用会话内的 TODO 工具重复记录。
-- 同批生图并行发出；Patchy 修整写成一个脚本一次执行，不逐项交互调用。
-- 一批生图、裁切或修整结束后，一次写回契约、manifest 和 `tasks.md`，再读回核对；不边做边逐条编辑。
-- `validate_project.py` 和文件诊断只在阶段结束或停顿前运行一次。
-- 主会话只做编排和停顿节点；subagent 可用时，把每批执行（生图、裁切、Patchy、登记、校验）委派给一个 subagent，主会话只接收产物路径、审核页、失败项和待决定事项，保持主会话上下文精简。用户明确不要委派或 subagent 不可用时在主会话执行。
+### 阶段 1–2：输入、约束与公共清单
 
-## 初始化
+按入口收集原图或画风参考+线框、设计分辨率（宽 × 高 px）与文字功能；调用 `game-ui-specification` 写入样式与页面契约，列出跨页共用元素（`reusable: true`）并写入组件契约。
 
-1. 生成稳定的 `project-id`，使用小写字母、数字和连字符。
-2. 若项目目录不存在，执行：
+### 阶段 3–5：页面生成（仅入口 B）
 
-   ```bash
-   python3 scripts/init_project.py <project-id>
-   ```
+调用 `game-ui-page-generator` 完成锚点页（默认 A/B/C → 选稿 → 细化/采用 → 验收），按需裁出公共参考板（`assets/components/shared-ref/`），再分批生成其余页面（默认每页 1 套）并验收。全部指定页面验收后进入阶段 6。
 
-3. 读取 `spec.md`、`tasks.md` 和 `contracts/` 中本次范围用到的契约（sprite、atlas、export 契约到拆图和打包阶段再读）。按需文档存在且有内容时一并读取；未批准的策划文档不得伪称已批准。
-4. 维护 `tasks.md`：按页面、组件组和交付检查展开待办。每个阶段开始、恢复会话、生图或切图结束及准备交付时读取并更新；完成项写证据路径，失败项保留未完成并记录原因和下一步。
+### 阶段 6：直接拆图层与 1:1 还原
 
-## 阶段说明
+调用 `game-ui-component-breakdown` 按 [direct-layer-splitting.md](../game-ui-component-breakdown/references/direct-layer-splitting.md) 连续完成 6 步：
 
-### 1. 输入
+1. **图层清单**：从底到顶（`zIndex`）规划纯背景（黄金基准图）、可选视差、角色/主 Logo、无文字可复用底板、独立图标（极小图标可宽幅并排）。
+2. **AI 原位直拆与直抠**：均匀底板内无遮挡图标优先用 `matte_extract.py --crop-roi` 原像素直抠（0 AI 调用）；需去字或换底时先用 `--crop-pad 32 --crop-only` 裁出局部原图，再**优先直接调用 Agent 自身内置的高保真图生图/拆图层能力**（如内置 `image-generator` / Nano Banana），套用 `layer-bg.txt`（KEEP/REMOVE 清单）与 `layer-element.txt` 做**原位提取**（仅写**通用实体词 + 参考图位置 + 移除项**，严禁自编美术形容词；锁死原位置/尺寸与边缘不动，原图无描边绝不加边；仅输出不透明图时启用 `#FF00FF` 色键），同时把提示词写入 `prompts/`。**严禁**在子代理缺少 `image-generator` 权限时静默降级到偏重绘外部模型（应委派给具备该权限的子代理/会话）。多页同类公共元素只从单基准来源页拆一次存入共享目录（不强行合并异形圆角、不打碎内聚复合弹窗），其余页面跳过重复生图。
+3. **自动抠图与 `pad=0` 紧贴裁切**：运行 `scripts/matte_extract.py`（边界泛洪 + 可选 `--no-holes` 内部孔洞保护 + 1–3px 反混合去溢色 + `--pad 0`），宽幅并排图标用 `--split-side-by-side` 自动拆分，输出高清图至 `layers/`。
+4. **1px 精确测量**：运行 `scripts/measure_layers.py`（`diff-bg` / `diff-container` / `match-bg` / `check-symmetry`），将位置与宽高误差控制在 ±1px。
+5. **真 9-Slice 双目录导出与 `layout.json`**：核对 `zIndex` 重叠顺序、编写 `layout.json`（`schema_version: 3`，含 `layers[]`、可选 `shadow` 柔和投影、`texts[]` 与跨页 `shared_ref`，为可拉伸底板声明 `slice: {"type": "9-slice", "margins" / "margins_ratio": [l, r, t, b]}` 触发真 9-Slice 保角缩放），保留 `layers/`（高清）与 `layers_1to1/`（1:1 实寸）。
+6. **三重可视化验收与多页总览 HTML**：运行 `scripts/rebuild_and_verify.py` 生成 `layers_1to1/`、`verification/comparison_side_by_side.png`、`verification/zoom_verify_*.png`、由独立可编辑模板 `templates/verification/rebuilt_preview.html`（支持 `--template` 覆盖）渲染的离线 `verification/rebuilt_preview.html`（内联 `layoutData` 零 CORS，支持**并排 / 叠加 / 卷帘**实时散图拼装与原图对比、双画布同步标框与 Unity/Cocos 坐标检查）与 `verification_report.json`；**多页项目**必须通过 `scripts/asset_library.py build --from-shared-dir <shared_dir> [--shared-manifest <manifest>] --output contracts/asset-library.json` 建共享库、汇总项目根目录多页 v3 `layout.json`，再运行 `scripts/rebuild_and_verify.py --build-overview <layout.json> --out-html verification/all_pages_overview.html --project <project> --shared-library contracts/asset-library.json` 从 `templates/verification/all_pages_overview.html` 渲染多页总览验收台；实际看图检查并在 `tasks.md` 分别记录程序与视觉结论。
 
-收集已确认原图，或画风参考与每页线稿／线框图；记录页面清单、必须保留的文字和功能、设计分辨率（宽 × 高 px）、固定结构与允许探索的区域。项目级信息（文件路径和用途、页面清单、分辨率）记入 `spec.md`，分辨率同时写入样式契约的 `platform.reference_size`；每页的要求记入页面契约。用户已提供的直接使用；补充提示词可选，其余非阻断信息使用明确标注的默认值。用户要求策划或扩展页面时再调用 `game-ui-product-design`、`game-ui-extension`。
+> 如用户提供的是已合并雪碧图或明确要求手工网页框选，转用 `game-ui-sprite-sheet-splitter`（旧版/可选模式）。
 
-### 2. 约束、公共素材清单与锚点页
+### 阶段 7：交付、按需引擎导出与严格校验
 
-调用 `game-ui-specification`：原图入口从已确认页面提取约束，生成入口分别解析画风参考和线框；结论直接写入样式契约和页面契约。同一步完成两件事：
-
-- **公共素材清单**：对照全部源页面或线框，列出在两个及以上页面出现的元素（按钮底板、货币图标、关闭按钮、导航等），记录组件 ID、用途、状态和出现的页面，登记到组件契约（`reusable: true`）。这一步只列清单，不生成素材。
-- **锚点页**：选包含公共元素最多的页面作为基准；数量相同时选玩家最先看到的页面。
-
-仅生成入口把设计约束、清单和锚点页放在一条消息里请用户确认；原图入口复用明确授权，不重复询问。没有公共元素时说明判断，后面跳过阶段 4 和阶段 6 的公共素材定稿。
-
-### 3. 锚点页
-
-调用 `game-ui-page-generator` 完成锚点页的 A／B／C、选稿、细化或直接采用和验收。验收后把选定的视觉规则写回样式契约并设为 `approved`，它是后续页面和公共素材的风格基准。
-
-### 4. 公共参考板
-
-调用 `game-ui-component-breakdown` 的“公共参考板”一节：从已验收的锚点页裁出清单里的公共元素，锚点页没有的元素低细节补画一次，用代码排成带 ID 的参考板。参考板只用来让其余页面画出一致的公共元素，不做透明、Patchy 和批准，不进素材库；最终素材到阶段 6 全部页面初切后统一制作。不单独停下，随下一批选稿一起展示，用户觉得不对可以指出。
-
-### 5. 其余页面
-
-按页面清单顺序分批调用 `game-ui-page-generator`（每批可含多页，默认 3～5 页），实际传入线框、锚点页和公共参考板。风格已定，默认沿用锚点页方向；只有用户要求比较或存在实质设计分歧时，才为该页生成多个候选。同批候选一起展示；多候选时选稿、页面验收可各合并为一条消息。
-
-制作中发现清单外的公共元素时：追加到清单，从首次出现它的已验收页面裁出来补进参考板（另存新版本），后续页面用新版本；不单独确认，最终素材在阶段 6 初切之后一起做。已批准的页面不返工，除非用户要求。
-
-全部指定页面验收后再进入拆图。
-
-### 6. 拆图与重生
-
-仅处理已验收的页面。先让用户在选区网页确认各页切分和公共组件，再初切，再一批定稿公共素材，最后逐页重生：
-
-用户要求保真还原时，改用[组件拆解的保真分支与独立审查](../game-ui-component-breakdown/SKILL.md)：先区分固定画面复原与可换底透明组件。固定画面保留原像素、只修缺失区；独立透明组件优先使用干净源资产，否则规则底板程序绘制、普通文字由排版层处理、复杂主体生成真实 RGBA，并明确保真损失。普通文字不生成 PNG，图形误差剔除文字区域，文字与排版另行验收。两者都按可见主体登记尺寸和落点，增加程序与视觉两层审查；零差异往返不能证明资产可独立使用。方法验证必须在全新目录和独立依赖环境中从原图重新运行，不以旧生成素材反复修补作为复现证据。该分支的坐标与保真规则优先于下面的默认整件重生步骤。
-
-1. 第一轮选区（每页）：候选去重、复用比对后，由 agent 检查主体覆盖、明显裁断、文字排除和公共组件引用，展示该页候选框和公共标记，等待用户在原网页确认。已授权原图用 `workflow.py resume` 初切；生成页仍用 `game-ui-sprite-sheet-splitter`，有待生成公共引用时加 `--allow-pending-shared`。每页保留独立源图、选区和复核记录，由用户逐页确认。草稿里预标清单中的公共元素（由 agent 写入草稿，预处理脚本不跨页自动标）：画得最好的那一页设为公共组件，其他页设为“引用”指向它（待生成）。跨页复用一律走公共组件，不引用其他页尚未重生的普通导出。素材归属不明时才问用户。
-2. 公共素材定稿（清单为空且没有标记公共组件时跳过）：全部页面选区复核后，以来源页的参考切片为输入，按 `game-ui-component-breakdown`“公共素材”一节制作独立透明 PNG 并完成技术自检，再按[公共资源人工审核](../game-ui-component-breakdown/references/shared-resource-review.md)展示原切图与生成结果，停下等待用户提交。默认通过，只标不通过与备注；仅处理被标记项，按稳定编号复审变更版本。人工通过的版本才用 `asset_library.py` 建库供后续页面使用，已有同一哈希的有效审核可复用。来源页的素材板不再包含这些组件。
-3. 公共素材和各页素材统一使用固定提示词重生。小组件用参考板，大组件单独生成，背景按初切图补全。用户反馈只追加到对应素材的新版本。[固定素材重生入口](../game-ui-component-breakdown/references/restoration-workflow.md#2-固定素材重生提示词)
-4. 第二轮裁切：自动检测并按映射裁切；数量不符、粘连或拆散时由 agent 修正检测、映射或选区并重新复核，按停顿规则有限重试，不默认转交用户画框。存在待生成公共引用的页面，用 `--library` 另写含公共素材落点的切片清单，不覆盖初切。
-5. 用本机 Patchy 做必要的尺寸修整，按最终尺寸叠回原页面检查。
-6. 把本页最终 manifest 加入素材库并重建。
-
-重生阶段又发现需要公共化的元素时，按“公共素材”一节另起一批（`shared-v2`…），技术自检和人工对比审核通过后再重生引用它的页面。
-
-初切图只是重生参考；未实际生成并检查的图片不能标为最终素材。
-
-### 7. 素材拼接
-
-全部最终素材拆分、修整和登记完成后，执行[素材拼接审核](../game-ui-component-breakdown/references/layout-review.md)。agent 先生成 v2 layout-draft.json：按原页面位置映射最终 PNG，按页面契约还原独立文字，组织语义命名的 GameObject 层级（包括空分组），填写 parent_id、九点 anchor 和局部 bbox，并登记共享 resources／九宫格边距。不能只提供平面的 PNG 列表或让用户从零命名整理；也不能把素材板裁切坐标当页面落点。
-每页提供已确认原图 source，作透明度可调、不可选中的叠加对照。启动 scripts/layout_review_server.py，展示 Hierarchy、Transform、文字编辑及公共资源面板，用户可改分组、命名、锚点和共享九宫格。已有 layout.json 时保留人工调整；只清理背景的区域不建节点，复用区域保留独立实例。保存的层级、文字、变换及资源设置一并供引擎 JSON 使用；交付验收记录绑定这一版本后可直接导出，网页确认按钮保留为可选入口，agent 不代点。
-用户要求 HTML 对比展示或执行保真分支时，按[原图、重组与组件审阅](../game-ui-component-breakdown/references/layout-review.md#原图重组与组件审阅)补齐逐页对比、图层独立性、换底和公共资源引用检查；现有审核页缺少的操作用同一最终布局派生的验证页提供。
-
-### 8. 交付与校验
-
-把通过检查的 PNG 按语义命名，核对 mapping 的 `state` 与组件契约和图片一致，登记来源链、资源清单与切图 manifest。先完成可审阅的 HTML、PNG、manifest、layout.json 和候选 ZIP，记录已知差异与未通过项；候选包标为待验收，不能当作已批准交付。不得以等待最终验收为由省略用户要检查的产物。
-
-保存布局并取得版本摘要，一并展示拼接网页和交付内容请用户验收；将用户原话与所展示版本的摘要追加到 `delivery` 后，发布对应版本的最终包。用户要求引擎 JSON 时复用同一验收记录调用资产管线，并运行：
+1. 打包候选项并向用户展示三重验收产物及**可点击的离线 HTML 预览链接**（单页 `verification/rebuilt_preview.html`；多页 `verification/all_pages_overview.html` 及各页 `rebuilt_preview.html`）做**一次交付验收**；收到用户明确批准后，将原话与 `verification_report.json` 中的 `layout_sha256`、`images_sha256` 及包摘要写入 `contracts/approvals.yaml` 的 `delivery`。
+2. 用户需要交互式调整 Hierarchy/九宫格切线时，可选启动 `scripts/layout_review_server.py`。
+3. 用户需要 Unity / Cocos / Godot 引擎 JSON（或可选 Atlas）时，复用同一 `delivery` 记录调用 `game-ui-asset-pipeline`。
+4. 交付前必须通过严格校验，修复所有错误与警告：
 
 ```bash
 python3 scripts/validate_project.py specs/<project-id> --strict --delivery
 ```
 
-`--strict` 会把警告升级为错误，不能仅以在 `tasks.md` 解释为由视作通过；最终交付须 `--strict --delivery` 无错误。Atlas 不属于默认交付。
+## 生图与 Subagent 规则
 
-## 生图规则
-
-1. 需要参考图时必须实际传入图片，不能只在提示词里写文件名。输入数量超过工具限制时制作带 ID／状态映射的参考板。
-2. 页面候选和细化图以用户指定的设计分辨率为目标；工具不支持精确尺寸时选最接近的规格（两个规格同样接近时取不小于目标的那个），记录目标与实际尺寸，不把缩放说成原生生成。
-3. 中文文字生成不可靠时生成无文字底板并注明排版区域；不得声称乱码可直接交付。
-4. 工具返回的文件移动或复制到项目资源目录，再登记真实路径。
-5. **失败处理**：暂时性失败（超时、繁忙、空返回）或原生透明校验失败时，确认没有已完成结果或仍在运行的任务，等待 5 秒后保持参数重试；每张图最多重试 2 次，保留各次日志。参数无效、鉴权失败或明确不支持的能力直接停止；不自动更换 provider、model 或透明模式。仍失败则保留输入和提示词，标记 `pending-generation`，继续不依赖它的步骤，不伪造结果。
-
-## Subagent 执行约束
-
-委派按“执行效率”默认进行，用户明确不要时不委派。委派前必须读取 [Subagent 执行与证据检查](../../docs/SUBAGENT_EXECUTION.zh-CN.md)，使用其中的最简任务模板，仅传本轮输入、范围、用户要求与有效决定；通用做法由阶段技能负责。按文档记录额外指导和运行协助，中断优先恢复原会话，不静默换模型或重复生图。每阶段开始读任务、结束更新后读回；停顿点交回父会话，技术结论不得写成用户确认。证据登记、程序检查与视觉验收分别报告。
-
-## 变更控制
-
-- 用户修改视觉方向时，先更新 `spec.md` 和 `style-contract.yaml`，再把受影响的页面与组件标记为 `stale`。
-- 页面结构变化时，更新 `screen-contract.yaml` 后再生图。
-- 不覆盖已批准资源；生成新版本并在 manifest 中保留来源关系。
+1. **内置高保真生图工具优先，严禁静默降级**：页面生成与直接拆图层默认直接调用 **Agent 自身内置的高保真图生图/拆图层工具**（如内置 `image-generator` / Nano Banana），实际传入参考原图文件，按 `layer-bg.txt` / `layer-element.txt` 规范仅用**通用实体词 + 参考图位置 + 移除项**编写提示词（严禁自编视觉/材质/描边/光影/颜色/形状形容词），并将完整提示词持久化至 `prompts/`。**严禁**在子代理缺少 `image-generator` 权限时静默回退到偏重绘的外部模型（如把原图重画成贴纸风格的外部模型）：无权限的子代理必须将生图步骤**委派给具备内置 `image-generator` 权限的子代理/会话**（如带有 `image-generator` 的 `self` 子代理）。`regenerate_asset.py` / `chatgpt-image-gen` 仅作可选 CLI 封装。
+2. **高保真色键兜底优于外部重绘**：若内置高保真生图工具支持原生 Alpha 则直接输出原生透明 PNG；若仅输出不透明图（`.jpg` 或无 Alpha `.png`），**不要换用外部透明重绘模型**，而是直接在提示词中切换为非冲突纯色色键模式（`#FF00FF` + 4 条铁律；用 `regenerate_asset.py` 时传 `--chroma-key "#FF00FF"`），再经 `matte_extract.py` 泛洪/反混合/去溢色/`--pad 0` 抠图并如实记录 `matte_mode: chroma-key`——原图像素保真度远高于外部重绘。禁止把未去底或低质量抠图冒充原生透明。
+3. **批量与失败处理**：生图按每批 3–5 张小批次执行，降低并发触发地区/限流错误风险。暂时性失败（超时、繁忙、空返回）等待 5 秒后同参数最多重试 2 次；鉴权/参数错误立即停止，仍失败标 `pending-generation` 并保留提示词，不伪造结果。
+4. **Subagent 委派**：主会话负责编排与停顿节点，实际拆图层、抠图、测量、拼接与校验默认委派给 subagent 执行；委派前读取 [SUBAGENT_EXECUTION.zh-CN.md](../../docs/SUBAGENT_EXECUTION.zh-CN.md)，使用最简委派模板，阶段开始/结束更新并读回 `tasks.md`。
 
 ## 完成定义
 
-- 设计分辨率、页面范围、参考路径和用户原始说明已记录；可选策划文档保持真实状态
-- 各契约之间的 ID 和路径一致；`approvals.yaml` 覆盖全部停顿节点
-- 每页的候选、选稿与修改意见、细化或直接采用、最终页面及版本关系可追踪
-- 公共素材的来源、批次和使用页面可追踪，各页直接复用
-- 初切参考、分组映射、提示词与生图原图、第二轮裁切记录、最终 PNG、manifest 和 ZIP 可追踪
-- 需要生图但缺少能力的项目明确标记未完成
-- `tasks.md` 反映真实状态，校验脚本无错误
+- 设计分辨率、页面范围、原图/参考路径与用户原话已完整登记
+- `layers/`（高清 `pad=0`）、`layers_1to1/`（1:1 实寸）、`layout.json` 与 `verification/` 三重验收产物（含支持并排/叠加/卷帘实时散图拼装对比的离线 `rebuilt_preview.html`）齐全，已实际看图核验并向用户提供可点击 HTML 预览链接
+- 多页项目已完成 `contracts/asset-library.json`、多页 v3 `layout.json` 与 `verification/all_pages_overview.html`（`--build-overview`），公共素材只拆分一次并可追踪复用；各契约 ID、路径与 SHA-256 一致
+- `contracts/approvals.yaml` 覆盖本入口所需停点（入口 A 含源图授权与最终 `delivery`）
+- `tasks.md` 分别记录程序核验与视觉检查结论；`validate_project.py --strict --delivery` 无错误无警告

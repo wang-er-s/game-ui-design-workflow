@@ -73,8 +73,10 @@ def export_unity(atlas: dict[str, Any]) -> dict[str, Any]:
 
 
 def export_unity_images(project: Path, layout: dict[str, Any]) -> dict[str, Any]:
-    if layout['schema_version'] != 2:
-        raise ValueError('independent Unity PNG export requires layout schema_version 2')
+    if layout['schema_version'] not in (2, 3):
+        raise ValueError('independent Unity PNG export requires layout schema_version 2 or 3')
+    if layout['schema_version'] == 3:
+        return export_independent_v3(project, layout, 'unity')
     sprites = []
     for resource in layout['resources']:
         with Image.open(project_file(project, resource['asset'])) as image:
@@ -87,6 +89,118 @@ def export_unity_images(project: Path, layout: dict[str, Any]) -> dict[str, Any]
         })
         sprites.append({**texture['sprites'][0], 'texture': resource['asset']})
     return {'spriteMode': 'Single', 'sprites': sprites}
+
+
+def export_independent_v3(project: Path, layout: dict[str, Any], engine: str) -> dict[str, Any]:
+    """Export standalone PNG layer manifest with Unity/Cocos center-origin coordinates."""
+    if 'pages' in layout and 'layers' not in layout:
+        pages_out: dict[str, Any] = {}
+        for entry in layout['pages']:
+            page_id = entry.get('page_id') or entry.get('id')
+            page_layout_path = project_file(project, entry['layout_path'])
+            page_layout = load_json(page_layout_path)
+            pages_out[page_id] = export_independent_v3(project, page_layout, engine)
+        if engine == 'unity':
+            return {'spriteMode': 'Single', 'pages': pages_out}
+        return {'pages': pages_out}
+
+    canvas_w = float(layout['canvas']['width'])
+    canvas_h = float(layout['canvas']['height'])
+    half_w, half_h = canvas_w / 2.0, canvas_h / 2.0
+    screen_id = layout.get('screen_id') if isinstance(layout.get('screen_id'), str) else None
+    placements = []
+    sprites_unity = []
+    frames_cocos = {}
+    resources_godot = {}
+    sprites_generic = {}
+
+    for layer in sorted(layout['layers'], key=lambda item: (int(item.get('zIndex', 0)), str(item.get('id', '')))):
+        asset = layer['file']
+        asset_path = project_file(project, asset)
+        if not asset_path.is_file() and screen_id:
+            alt = project_file(project, f'pages/{screen_id}/{asset}')
+            if alt.is_file():
+                asset_path = alt
+        with Image.open(asset_path) as image:
+            width, height = image.size
+        layer_id = layer['id']
+        slice_spec = layer.get('slice') or {'type': 'full', 'margins': [0, 0, 0, 0]}
+        left, right, top, bottom = margins({'slice': slice_spec})
+        cx = float(layer.get('centerX', float(layer['x']) + float(layer['width']) / 2.0))
+        cy = float(layer.get('centerY', float(layer['y']) + float(layer['height']) / 2.0))
+        placements.append({
+            'id': layer_id,
+            'zIndex': int(layer['zIndex']),
+            'texture': asset,
+            'topLeft': {'x': layer['x'], 'y': layer['y'], 'width': layer['width'], 'height': layer['height']},
+            'anchoredX': round(cx - half_w, 2),
+            'anchoredY': round(half_h - cy, 2),
+            'sizeDelta': [layer['width'], layer['height']],
+        })
+        sprites_unity.append({
+            'name': layer_id,
+            'texture': asset,
+            'rect': [0, 0, width, height],
+            'pivot': [0.5, 0.5],
+            'border': [left, bottom, right, top],
+            'pixelsPerUnit': 100,
+        })
+        frames_cocos[layer_id] = {
+            'texture': asset,
+            'rect': {'x': 0, 'y': 0, 'width': width, 'height': height},
+            'offset': {'x': 0, 'y': 0},
+            'originalSize': {'width': width, 'height': height},
+            'capInsets': [left, right, top, bottom],
+        }
+        resources_godot[layer_id] = {
+            'texture': asset,
+            'region': [0, 0, width, height],
+            'patch_margins': [left, right, top, bottom],
+        }
+        sprites_generic[layer_id] = {
+            'texture': asset,
+            'region': [0, 0, width, height],
+            'slice': slice_spec,
+        }
+
+    if engine == 'unity':
+        return {'spriteMode': 'Single', 'sprites': sprites_unity, 'placements': placements}
+    if engine == 'cocos':
+        return {'frames': frames_cocos, 'placements': placements}
+    if engine == 'godot':
+        return {'resources': resources_godot, 'placements': placements}
+    return {'sprites': sprites_generic, 'placements': placements}
+
+
+def export_independent_images(project: Path, layout: dict[str, Any], engine: str) -> dict[str, Any]:
+    if layout['schema_version'] == 3:
+        return export_independent_v3(project, layout, engine)
+    if engine == 'unity':
+        return export_unity_images(project, layout)
+    if layout['schema_version'] != 2:
+        raise ValueError('independent PNG export requires layout schema_version 2 or 3')
+    frames = {}
+    resources = {}
+    generic = {}
+    for resource in layout['resources']:
+        with Image.open(project_file(project, resource['asset'])) as image:
+            width, height = image.size
+        m = margins({'slice': resource['slice']})
+        rid = resource['id']
+        frames[rid] = {
+            'texture': resource['asset'],
+            'rect': {'x': 0, 'y': 0, 'width': width, 'height': height},
+            'offset': {'x': 0, 'y': 0},
+            'originalSize': {'width': width, 'height': height},
+            'capInsets': m,
+        }
+        resources[rid] = {'texture': resource['asset'], 'region': [0, 0, width, height], 'patch_margins': m}
+        generic[rid] = {'texture': resource['asset'], 'region': [0, 0, width, height], 'slice': resource['slice']}
+    if engine == 'cocos':
+        return {'frames': frames}
+    if engine == 'godot':
+        return {'resources': resources}
+    return {'sprites': generic}
 
 
 def export_cocos(atlas: dict[str, Any]) -> dict[str, Any]:
@@ -145,8 +259,6 @@ def export_manifests(
     targets = export_contract.get("targets")
     if not isinstance(targets, list):
         raise ValueError("export contract requires targets list")
-    if independent and any(not isinstance(target, dict) or target.get('engine') != 'unity' for target in targets):
-        raise ValueError('independent PNG export supports Unity targets only')
     written: list[Path] = []
     for target in targets:
         if not isinstance(target, dict):
@@ -168,7 +280,7 @@ def export_manifests(
         payload = {
             "schema_version": 1,
             "engine": engine,
-            **(export_unity_images(project, layout) if independent else {
+            **(export_independent_images(project, layout, engine) if independent else {
                 'atlas_id': atlas.get('atlas_id'),
                 'atlas_size': atlas.get('size'),
                 **EXPORTERS[engine](atlas),

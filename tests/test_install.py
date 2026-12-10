@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -12,12 +13,39 @@ INSTALLER = ROOT / "install.sh"
 SKILL_NAMES = {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")}
 
 
+def _find_posix_sh() -> str | None:
+    candidates: list[str] = []
+    found = shutil.which("sh")
+    if found:
+        candidates.append(found)
+    for path in (
+        r"C:\Program Files\Git\bin\sh.exe",
+        r"C:\Program Files\Git\usr\bin\sh.exe",
+        r"C:\Program Files (x86)\Git\bin\sh.exe",
+    ):
+        if Path(path).is_file() and path not in candidates:
+            candidates.append(path)
+    for candidate in candidates:
+        try:
+            probe = subprocess.run([candidate, "-c", "true"], capture_output=True, check=False)
+            if probe.returncode == 0:
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+SH_BIN = _find_posix_sh()
+
+
+@unittest.skipUnless(SH_BIN is not None, "POSIX sh is unavailable on this host")
 class InstallScriptTests(unittest.TestCase):
     def run_installer(
         self, *args: str, env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
+        assert SH_BIN is not None
         return subprocess.run(
-            ["sh", str(INSTALLER), *args],
+            [SH_BIN, str(INSTALLER), *args],
             cwd=ROOT,
             env=env,
             text=True,
@@ -36,9 +64,10 @@ class InstallScriptTests(unittest.TestCase):
             self.assertEqual({path.parent.name for path in installed}, SKILL_NAMES)
             skill = project / ".cursor" / "skills" / "game-ui-component-breakdown"
             self.assertTrue((skill / "scripts" / "regenerate_asset.py").is_file())
-            self.assertEqual(
-                {path.stem for path in (skill / "references" / "regeneration-prompts").glob("*.txt")},
-                {"component", "sheet", "background"},
+            self.assertTrue(
+                {"component", "sheet", "background", "layer-bg", "layer-element"}.issubset(
+                    {path.stem for path in (skill / "references" / "regeneration-prompts").glob("*.txt")}
+                )
             )
 
     def test_existing_skills_are_skipped_without_force(self) -> None:

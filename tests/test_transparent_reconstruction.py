@@ -8,11 +8,17 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("transparent_reconstruction", ROOT / "experiments/transparent-reconstruction/build.py")
-MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
+_SKIP_REASON = None
+MODULE = None
+try:
+    SPEC = importlib.util.spec_from_file_location("transparent_reconstruction", ROOT / "experiments/transparent-reconstruction/build.py")
+    MODULE = importlib.util.module_from_spec(SPEC)
+    SPEC.loader.exec_module(MODULE)
+except ModuleNotFoundError as exc:
+    _SKIP_REASON = f"optional experiment dependency unavailable: {exc}"
 
 
+@unittest.skipIf(_SKIP_REASON is not None, _SKIP_REASON or "")
 class TransparentReconstructionTest(unittest.TestCase):
     def test_harmonic_fill_recovers_linear_surface(self):
         y, x = np.mgrid[:40, :50]

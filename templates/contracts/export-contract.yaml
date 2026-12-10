@@ -1,7 +1,8 @@
 schema_version: 1
 project_id: "{{PROJECT_ID}}"
 status: draft
-source_atlas_id: ui-main
+# Set source_atlas_id: null for standalone transparent PNG layers (layers_1to1/ or layers/) without Atlas packing.
+source_atlas_id: null
 layout_path: layout.json
 targets:
   - engine: godot

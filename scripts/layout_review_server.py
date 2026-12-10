@@ -42,12 +42,222 @@ def layout_content(data: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in data.items() if key != 'confirmation'}
 
 
-def validate_layout(project: Path, data: Any) -> dict[str, Path]:
-    """Validate legacy placement or a hierarchy with shared, allowlisted PNGs."""
+def _resolve_v3_path(
+    project: Path,
+    value: Any,
+    layout_dir: Path | None = None,
+    screen_id: str | None = None,
+) -> Path:
+    """Resolve a v3 layout file path relative to project root, or layout_dir / pages/<screen_id>."""
+    project_root = project.resolve()
+    primary = project_file(project_root, value)
+    if primary.is_file():
+        return primary
+    if layout_dir is not None:
+        candidate = (layout_dir.resolve() / value).resolve()
+        if candidate.is_relative_to(project_root) and candidate.is_file():
+            return candidate
+    if isinstance(screen_id, str) and screen_id.strip():
+        candidate = (project_root / 'pages' / screen_id / value).resolve()
+        if candidate.is_relative_to(project_root) and candidate.is_file():
+            return candidate
+    return primary
+
+
+def _resolve_shared_ref(project: Path, shared_ref: Any, layer_id: str) -> Path | None:
+    """Validate a layer's shared_ref against assets/shared/layers/ or asset-library.json when present."""
+    if not isinstance(shared_ref, str) or not shared_ref.strip():
+        raise ValueError(f'{layer_id}: shared_ref must be a non-empty string')
+    ref = shared_ref.strip()
+    ref_path = Path(ref)
+    if ref_path.is_absolute() or '..' in ref_path.parts or '\\' in ref or ref.startswith('/'):
+        raise ValueError(f'{layer_id}: invalid shared_ref path: {shared_ref!r}')
+
+    project_root = project.resolve()
+    shared_dir = project_root / 'assets' / 'shared' / 'layers'
+    has_shared_dir = shared_dir.is_dir()
+    if has_shared_dir:
+        shared_dir_resolved = shared_dir.resolve()
+        names = [ref] if ref.lower().endswith('.png') else [f'{ref}.png', ref]
+        if '@' in ref:
+            comp, _, state = ref.partition('@')
+            if comp and state:
+                names.extend([f'{comp}_{state}.png', f'{comp}.png'])
+        for name in names:
+            candidate = (shared_dir_resolved / name).resolve()
+            if candidate.is_relative_to(shared_dir_resolved) and candidate.is_file():
+                return candidate
+
+    library_paths = [
+        path for path in (project_root / 'asset-library.json', project_root / 'contracts' / 'asset-library.json')
+        if path.is_file()
+    ]
+    for lib_path in library_paths:
+        try:
+            lib_data = json.loads(lib_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        assets = lib_data.get('assets') if isinstance(lib_data, dict) else None
+        if not isinstance(assets, list):
+            continue
+        for asset in assets:
+            if not isinstance(asset, dict) or not isinstance(asset.get('path'), str):
+                continue
+            comp_id = asset.get('component_id')
+            state = asset.get('state')
+            name = asset.get('name')
+            keys = {k for k in (comp_id, name, f'{comp_id}@{state}' if comp_id and state else None) if k}
+            if ref in keys or (ref.lower().endswith('.png') and ref[:-4] in keys):
+                for base in (lib_path.parent.resolve(), project_root):
+                    candidate = (base / asset['path']).resolve()
+                    if candidate.is_relative_to(project_root) and candidate.is_file():
+                        return candidate
+
+    if has_shared_dir or library_paths:
+        raise ValueError(f'{layer_id}: shared_ref {shared_ref!r} not found in assets/shared/layers/')
+    return None
+
+
+def validate_layout(project: Path, data: Any, *, layout_dir: Path | None = None) -> dict[str, Path]:
+    """Validate legacy placement, hierarchy, single-page v3, or multi-page v3 index layouts."""
     if (not isinstance(data, dict) or type(data.get('schema_version')) is not int
-            or data['schema_version'] not in (1, 2)):
-        raise ValueError('layout requires schema_version: 1 or 2')
+            or data['schema_version'] not in (1, 2, 3)):
+        raise ValueError('layout requires schema_version: 1, 2 or 3')
     version = data['schema_version']
+    if version == 3 and 'pages' in data and 'layers' not in data:
+        origin = data.get('coordinateOrigin', data.get('coordinate_system'))
+        if origin is not None and origin != 'top-left':
+            raise ValueError('v3 layout coordinateOrigin must be top-left')
+        pages = data.get('pages')
+        if not isinstance(pages, list) or not pages:
+            raise ValueError('v3 multi-page layout index requires a non-empty pages list')
+        project_root = project.resolve()
+        files: dict[str, Path] = {}
+        seen_pages: set[str] = set()
+        for entry in pages:
+            if not isinstance(entry, dict):
+                raise ValueError('each v3 index page entry must be an object')
+            page_id = entry.get('page_id') or entry.get('id')
+            if not isinstance(page_id, str) or not page_id.strip():
+                raise ValueError('each v3 index page entry requires a non-empty page_id')
+            if page_id in seen_pages:
+                raise ValueError(f'duplicate page_id in v3 layout index: {page_id}')
+            seen_pages.add(page_id)
+            layout_ref = entry.get('layout_path')
+            page_layout_path = project_file(project_root, layout_ref)
+            if page_layout_path.suffix != '.json' or not page_layout_path.is_file():
+                raise ValueError(f'{page_id}: layout_path does not exist or is not JSON: {layout_ref!r}')
+            try:
+                page_data = json.loads(page_layout_path.read_text(encoding='utf-8'))
+            except (OSError, ValueError) as error:
+                raise ValueError(f'{page_id}: cannot read {layout_ref}: {error}') from error
+            if not isinstance(page_data, dict) or page_data.get('schema_version') != 3 or 'layers' not in page_data:
+                raise ValueError(f'{page_id}: {layout_ref} must be a single-page v3 layout')
+            files[page_layout_path.relative_to(project_root).as_posix()] = page_layout_path
+            page_files = validate_layout(project_root, page_data, layout_dir=page_layout_path.parent)
+            for ref_path in page_files.values():
+                files[ref_path.relative_to(project_root).as_posix()] = ref_path
+            if entry.get('source') is not None:
+                src_path = project_file(project_root, entry['source'])
+                with Image.open(src_path) as image:
+                    if image.format not in {'PNG', 'JPEG', 'WEBP'}:
+                        raise ValueError(f'{page_id}: source must be a PNG, JPEG or WebP image')
+                files[src_path.relative_to(project_root).as_posix()] = src_path
+        digest(data)
+        return files
+    if version == 3:
+        origin = data.get('coordinateOrigin', data.get('coordinate_system'))
+        if origin != 'top-left':
+            raise ValueError('v3 layout coordinateOrigin must be top-left')
+        canvas = data.get('canvas')
+        if (not isinstance(canvas, dict)
+                or type(canvas.get('width')) is not int or canvas['width'] <= 0
+                or type(canvas.get('height')) is not int or canvas['height'] <= 0):
+            raise ValueError('v3 layout requires canvas {width, height} with positive integers')
+        screen_id = data.get('screen_id') if isinstance(data.get('screen_id'), str) else None
+        files: dict[str, Path] = {}
+        png_sizes: dict[str, tuple[int, int]] = {}
+        if data.get('source') is not None:
+            path = _resolve_v3_path(project, data['source'], layout_dir, screen_id)
+            with Image.open(path) as image:
+                if list(image.size) != [canvas['width'], canvas['height']]:
+                    raise ValueError('v3 layout source dimensions must match canvas size')
+                if image.format not in {'PNG', 'JPEG', 'WEBP'}:
+                    raise ValueError('source must be a PNG, JPEG or WebP image')
+            files[data['source']] = path
+        layers = data.get('layers')
+        if not isinstance(layers, list) or not layers:
+            raise ValueError('v3 layout requires a non-empty layers list')
+        layer_ids: set[str] = set()
+        for layer in layers:
+            if not isinstance(layer, dict) or not isinstance(layer.get('id'), str) or not layer['id'].strip():
+                raise ValueError('each v3 layer requires a non-empty string id')
+            if layer['id'] in layer_ids:
+                raise ValueError(f'duplicate layer id: {layer["id"]}')
+            layer_ids.add(layer['id'])
+            if type(layer.get('zIndex')) is not int:
+                raise ValueError(f'{layer["id"]}: zIndex must be an integer')
+            for field in ('x', 'y', 'width', 'height'):
+                val = layer.get(field)
+                if type(val) not in (int, float) or not math.isfinite(val) or abs(val) > 1e9:
+                    raise ValueError(f'{layer["id"]}: {field} must be a finite number')
+            if layer['width'] <= 0 or layer['height'] <= 0:
+                raise ValueError(f'{layer["id"]}: width and height must be positive')
+            if 'shared_ref' in layer and layer['shared_ref'] is not None:
+                _resolve_shared_ref(project, layer['shared_ref'], layer['id'])
+            file_ref = layer.get('file')
+            path = _resolve_v3_path(project, file_ref, layout_dir, screen_id)
+            if file_ref not in png_sizes:
+                with Image.open(path) as image:
+                    if image.format != 'PNG':
+                        raise ValueError('v3 layer asset must be PNG')
+                    png_sizes[file_ref] = image.size
+                    image.verify()
+            files[file_ref] = path
+            if 'slice' in layer and layer['slice'] is not None:
+                slicing = layer['slice']
+                pw, ph = png_sizes[file_ref]
+                if not isinstance(slicing, dict) or slicing.get('type') not in ('full', '9-slice', '1:1', 'tile'):
+                    raise ValueError(f'{layer["id"]}: invalid slice type')
+                margins = slicing.get('margins')
+                margins_ratio = slicing.get('margins_ratio')
+                if margins is not None:
+                    if (not isinstance(margins, list) or len(margins) != 4
+                            or any(type(v) is not int or v < 0 for v in margins)):
+                        raise ValueError(f'{layer["id"]}: slice margins must be four non-negative integers')
+                    if slicing.get('type') == '9-slice' and (margins[0] + margins[1] >= pw or margins[2] + margins[3] >= ph):
+                        raise ValueError(f'{layer["id"]}: 9-slice margins must leave a positive center')
+                if margins_ratio is not None:
+                    if (not isinstance(margins_ratio, list) or len(margins_ratio) != 4
+                            or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 or v >= 0.5 for v in margins_ratio)):
+                        raise ValueError(f'{layer["id"]}: slice margins_ratio must be four numbers in [0, 0.5)')
+                    if margins_ratio[0] + margins_ratio[1] >= 1.0 or margins_ratio[2] + margins_ratio[3] >= 1.0:
+                        raise ValueError(f'{layer["id"]}: 9-slice margins_ratio must leave a positive center')
+                if slicing.get('type') == '9-slice' and margins is None and margins_ratio is None:
+                    raise ValueError(f'{layer["id"]}: 9-slice requires margins or margins_ratio')
+            if 'shadow' in layer and layer['shadow'] is not None:
+                shadow = layer['shadow']
+                if not isinstance(shadow, dict):
+                    raise ValueError(f'{layer["id"]}: shadow must be an object')
+                for sfield in ('offsetX', 'offsetY'):
+                    if sfield in shadow and shadow[sfield] is not None:
+                        sv = shadow[sfield]
+                        if type(sv) not in (int, float) or not math.isfinite(sv):
+                            raise ValueError(f'{layer["id"]}: shadow.{sfield} must be a finite number')
+                if 'blur' in shadow and shadow['blur'] is not None:
+                    bv = shadow['blur']
+                    if type(bv) not in (int, float) or not math.isfinite(bv) or bv < 0:
+                        raise ValueError(f'{layer["id"]}: shadow.blur must be a non-negative finite number')
+                if 'color' in shadow and shadow['color'] is not None and (not isinstance(shadow['color'], str) or not shadow['color'].strip()):
+                    raise ValueError(f'{layer["id"]}: shadow.color must be a non-empty string')
+        texts = data.get('texts', [])
+        if not isinstance(texts, list):
+            raise ValueError('v3 layout texts must be a list')
+        for text_node in texts:
+            if not isinstance(text_node, dict) or not isinstance(text_node.get('text'), str):
+                raise ValueError('each v3 text node requires a string text')
+        digest(data)
+        return files
     if data.get('coordinate_system') != 'top-left':
         raise ValueError('layout coordinate_system must be top-left')
     pages = data.get('pages')
@@ -201,12 +411,13 @@ def image_fingerprint(files: dict[str, Path]) -> str:
                    for name, path in sorted(files.items())})
 
 
-def layout_snapshot(project: Path, data: dict[str, Any]) -> tuple[str, str]:
-    return digest(layout_content(data)), image_fingerprint(validate_layout(project, data))
+def layout_snapshot(project: Path, data: dict[str, Any], *, layout_dir: Path | None = None) -> tuple[str, str]:
+    return digest(layout_content(data)), image_fingerprint(validate_layout(project, data, layout_dir=layout_dir))
 
 
 def layout_confirmed(project: Path, data: dict[str, Any], value: str = 'layout.json') -> bool:
-    layout_hash, images_hash = layout_snapshot(project, data)
+    layout_dir = project_file(project, value).parent
+    layout_hash, images_hash = layout_snapshot(project, data, layout_dir=layout_dir)
     stamp = data.get('confirmation')
     if (isinstance(stamp, dict) and bool(stamp.get('confirmed_at'))
             and stamp.get('layout_sha256') == layout_hash
@@ -261,6 +472,20 @@ def editable_identity(data: dict[str, Any]) -> dict[str, Any]:
 
 def editor_catalog(data: dict[str, Any]) -> dict[str, Any]:
     """Hierarchy edits may change instances, never the registered image/source files."""
+    if data['schema_version'] == 3:
+        if 'pages' in data and 'layers' not in data:
+            return {
+                'metadata': {key: value for key, value in layout_content(data).items()
+                             if key not in {'schema_version', 'pages'}},
+                'pages': data['pages'],
+                'assets': sorted({page['layout_path'] for page in data['pages']}),
+            }
+        return {
+            'metadata': {key: value for key, value in layout_content(data).items()
+                         if key not in {'schema_version', 'layers'}},
+            'pages': [],
+            'assets': sorted({layer['file'] for layer in data['layers']}),
+        }
     assets = ({resource['asset'] for resource in data['resources']}
               if data['schema_version'] == 2 else
               {node['asset'] for page in data['pages'] for node in page['nodes']
@@ -295,7 +520,7 @@ def main() -> int:
         files = validate_layout(project, baseline)
         if destination in files.values() or destination in {editor.resolve(), Path(__file__).resolve()}:
             raise ValueError('layout destination would overwrite an input or editor')
-        identity = editable_identity(baseline)
+        identity = editable_identity(baseline) if baseline['schema_version'] == 1 else None
         catalog = editor_catalog(baseline)
     except (OSError, ValueError) as error:
         parser.error(str(error))

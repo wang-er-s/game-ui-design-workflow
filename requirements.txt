@@ -1,2 +1,4 @@
 PyYAML
 Pillow
+numpy
+
