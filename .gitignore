@@ -5,6 +5,7 @@ __pycache__/
 .cursor/
 /specs/
 /.ruff_cache/
+specs/
 
 
 # Local reference pages and archived examples; keep one compact example.
