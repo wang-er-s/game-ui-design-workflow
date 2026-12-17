@@ -86,10 +86,11 @@ skills/
   game-ui-extension/                  # 按需屏幕延展
   game-ui-asset-pipeline/             # 按需 9-slice / 引擎 JSON / Atlas
 scripts/
-  layout_utils.py                     # v3 路径边界、共享资产查找、布局校验与 9-slice 公共核心
+  layout_utils.py                     # v3 路径边界、共享资产查找、布局/树/锚点校验与 9-slice 公共核心
   matte_extract.py                    # 色键泛洪抠图、反混合去溢色、pad=0 紧贴裁切、并排拆分
   measure_layers.py                   # 1px 测量（diff-bg / diff-container / match-bg / check-symmetry）
-  rebuild_and_verify.py               # 1:1 缩放、三重视觉对比图、离线 rebuilt_preview.html 及多页总览
+  build_ui_tree.py                    # Step 5.5：UI 目录树（parent）与 9 宫格/拉伸锚点（anchor）推断与校验
+  rebuild_and_verify.py               # 1:1 缩放、三重视觉对比图、含目录树/锚点的离线 HTML 及多页总览
   init_project.py                     # 项目脚手架
   workflow.py                         # v3 阶段状态判定
   validate_project.py                 # 契约与交付严格校验
@@ -99,6 +100,7 @@ scripts/
   asset_library.py                    # 跨页公共素材库索引（--from-shared-dir / --shared-manifest）
   shared_resource_review*.py          # 可选多页公共资源中途审核页
 templates/                            # Spec-Kit、契约与共享 HTML 验收模板（verification/）
+unity/Editor/                         # Unity Editor 端 JSON→Sprite/9-Slice/Prefab 一键导入脚本
 tests/                                # 单元与集成测试
 examples/                             # 轻量 v3 直接拆图层示例（v3-direct-split-demo）
 ```

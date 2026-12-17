@@ -291,6 +291,24 @@ $$\text{sizeDelta} = (\text{width},\ \text{height})$$
 
 ---
 
+## Step 5.5：UI 目录树（Hierarchy）与锚点（Anchor）标注
+
+在 `rebuild_and_verify.py` 之前运行 `scripts/build_ui_tree.py`，为单页或多页 v3 `layout.json` 补齐父子目录树（`parent`）与适配锚点（`anchor`）：
+
+```bash
+# 单页或多页索引 layout.json 均可直接运行（保留已手工标注的 parent / anchor）
+python3 scripts/build_ui_tree.py specs/<project-id>/layout.json --print-tree
+```
+
+- **父子目录树（`parent` + 可选 `groups[]`）**：
+  - 全屏底图 / 全屏暗遮罩保持在根节点，不吞并前景 UI；
+  - 按包围盒包含度与 `zIndex` 顺序，自动将按钮图标/文案归入 `btn_*`、胶囊文本归入 `pill_*`、进度填充归入 `progress_track`、弹窗内元件归入 `panel_*`/`modal_*`；
+  - 如需纯逻辑空容器（无 PNG），可在页面 `layout.json` 添加可选 `groups: [{id, name, parent, x, y, width, height, anchor}]`，`layout_utils.py` 自动校验无环、无悬空引用。
+- **锚点预设（`anchor`）**：支持 `top-left`、`top-center`、`top-right`、`middle-left`、`center`、`middle-right`、`bottom-left`、`bottom-center`、`bottom-right`、`stretch-full`、`stretch-top`、`stretch-bottom`、`stretch-left`、`stretch-right` 或自定义 `{min:[x,y], max:[x,y], pivot:[x,y]}`。
+- **HTML 与引擎端联动**：离线 `rebuilt_preview.html` 与 `all_pages_overview.html` 侧边栏默认展示可折叠**目录树 + 锚点徽章**，悬停/选中时在画布同步渲染父容器虚线框与锚点准星；`export_engine_manifest.py` 与 `unity/Editor/GameUiWorkflowImporter.cs` 据此生成带真实父子嵌套与锚点适配的 UGUI Prefab。
+
+---
+
 ## Step 6：自动拼接、三重可视化验收与交互 HTML 交付
 
 本步骤为**必交环节**。运行 `scripts/rebuild_and_verify.py` 一次性生成 `layers_1to1/`、合成图与全部验收产物（多页项目可自动解析 `<project>/assets/shared/layers` 或显式传入 `--shared-dir` 来匹配 `shared_ref`，且会检测同页 `layers_1to1/` 同名不同尺寸碰撞）；多页项目须按以下 3 步顺序构建共享库、多页索引与总览验收台：

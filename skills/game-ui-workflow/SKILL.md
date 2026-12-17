@@ -37,7 +37,7 @@ description: Orchestrates game UI work from either user-approved page images or 
 | 3 锚点页（仅入口 B） | 默认生成 A/B/C → 选稿 → 细化或直接采用 → 验收 | **选稿**、**页面验收** | `game-ui-page-generator` |
 | 4 公共参考板（仅入口 B） | 从锚点页裁出公共元素排成参考板，仅用于生成其余页面对齐风格 | 无 | `game-ui-component-breakdown` |
 | 5 其余页面（仅入口 B） | 默认每页沿用已选方向生成一套；需比较时才增加候选 | 多候选时**选稿**；每页**页面验收** | `game-ui-page-generator` |
-| 6 直接拆图层与 1:1 还原 | Step 1 图层清单 → Step 2 AI 直接拆纯背景+前景层 → Step 3 `matte_extract.py`（泛洪/反混合/去溢色/`pad=0`）→ Step 4 `measure_layers.py`（1px 实测）→ Step 5 `layers/` + `layers_1to1/` + `layout.json` → Step 6 `rebuild_and_verify.py` 三重可视化验收（含离线 `rebuilt_preview.html` 并排/叠加/卷帘实时散图拼装对比；多页项目同步建 `contracts/asset-library.json`、汇总多页 v3 `layout.json` 并运行 `--build-overview` 生成 `verification/all_pages_overview.html`） | 无（多页项目仅当用户要求中途审核公共素材时停） | `game-ui-component-breakdown` |
+| 6 直接拆图层与 1:1 还原 | Step 1 图层清单 → Step 2 AI 直接拆纯背景+前景层 → Step 3 `matte_extract.py`（泛洪/反混合/去溢色/`pad=0`）→ Step 4 `measure_layers.py`（1px 实测）→ Step 5 `layers/` + `layers_1to1/` + `layout.json` → **Step 5.5 `build_ui_tree.py`（UI 目录树 `parent` 与 9 宫格/拉伸锚点 `anchor` 标注）** → Step 6 `rebuild_and_verify.py` 三重可视化验收（含离线 `rebuilt_preview.html` 目录树/锚点叠加与并排/叠加/卷帘实时拼装；多页项目同步建 `contracts/asset-library.json`、汇总多页 v3 `layout.json` 并运行 `--build-overview` 生成 `verification/all_pages_overview.html`） | 无（多页项目仅当用户要求中途审核公共素材时停） | `game-ui-component-breakdown` |
 | 7 交付与按需导出 | 展示三列对比图、局部放大图、可点击离线 HTML 预览链接（单页 `verification/rebuilt_preview.html`；多页 `verification/all_pages_overview.html` 及各页 `rebuilt_preview.html`）与素材包；验收后打包、按需导出引擎 JSON 并跑严格校验 | **交付验收（含布局）** | `game-ui-component-breakdown`、按需 `game-ui-asset-pipeline` |
 
 ## 停顿规则
@@ -134,8 +134,9 @@ python3 scripts/workflow.py status specs/<project-id>
 2. **AI 原位直拆与直抠**：均匀底板内无遮挡图标优先用 `matte_extract.py --crop-roi` 原像素直抠（0 AI 调用）；需去字或换底时先用 `--crop-pad 32 --crop-only` 裁出局部原图，再**优先直接调用 Agent 自身内置的高保真图生图/拆图层能力**（如内置 `image-generator` / Nano Banana），套用 `layer-bg.txt`（KEEP/REMOVE 清单）与 `layer-element.txt` 做**原位提取**（仅写**通用实体词 + 参考图位置 + 移除项**，严禁自编美术形容词；锁死原位置/尺寸与边缘不动，原图无描边绝不加边；仅输出不透明图时启用 `#FF00FF` 色键），同时把提示词写入 `prompts/`。**严禁**在子代理缺少 `image-generator` 权限时静默降级到偏重绘外部模型（应委派给具备该权限的子代理/会话）。多页同类公共元素只从单基准来源页拆一次存入共享目录（不强行合并异形圆角、不打碎内聚复合弹窗），其余页面跳过重复生图。
 3. **自动抠图与 `pad=0` 紧贴裁切**：运行 `scripts/matte_extract.py`（边界泛洪 + 可选 `--no-holes` 内部孔洞保护 + 1–3px 反混合去溢色 + `--pad 0`），宽幅并排图标用 `--split-side-by-side` 自动拆分，输出高清图至 `layers/`。
 4. **1px 精确测量**：运行 `scripts/measure_layers.py`（`diff-bg` / `diff-container` / `match-bg` / `check-symmetry`），将位置与宽高误差控制在 ±1px。
-5. **真 9-Slice 双目录导出与 `layout.json`**：核对 `zIndex` 重叠顺序、编写 `layout.json`（`schema_version: 3`，含 `layers[]`、可选 `shadow` 柔和投影、`texts[]` 与跨页 `shared_ref`，为可拉伸底板声明 `slice: {"type": "9-slice", "margins" / "margins_ratio": [l, r, t, b]}` 触发真 9-Slice 保角缩放），保留 `layers/`（高清）与 `layers_1to1/`（1:1 实寸）。
-6. **三重可视化验收与多页总览 HTML**：运行 `scripts/rebuild_and_verify.py`（多页项目先运行 `scripts/asset_library.py --from-shared-dir`，汇总多页 v3 `layout.json` 后运行 `--build-overview`）输出 `layers_1to1/`、对比图与离线可点击 HTML（`rebuilt_preview.html` / `all_pages_overview.html`）；实际看图检查并在 `tasks.md` 分别记录程序与视觉结论。
+5. **真 9-Slice 双目录导出与 `layout.json`**：核对 `zIndex` 重叠顺序、编写 `layout.json`（`schema_version: 3`，含 `layers[]`、可选 `groups[]`、`shadow` 柔和投影、`texts[]` 与跨页 `shared_ref`，为可拉伸底板声明 `slice: {"type": "9-slice", "margins" / "margins_ratio": [l, r, t, b]}` 触发真 9-Slice 保角缩放），保留 `layers/`（高清）与 `layers_1to1/`（1:1 实寸）。
+6. **UI 目录树与锚点标注（`build_ui_tree.py`）**：运行 `python3 scripts/build_ui_tree.py specs/<project-id>/layout.json --print-tree` 自动推断并校验所有 `layers[]` / `texts[]` / `groups[]` 的父子层级 `parent`（避免全屏背景吞并子控件，自动将文字/图标归入所属按钮、胶囊、卡片与弹窗）与屏幕适配锚点 `anchor`（`top-left`~`bottom-right`、`center`、`stretch-full/top/bottom/left/right`）；已有手工标注的 `parent`/`anchor` 默认保留，支持按需微调。
+7. **三重可视化验收与多页总览 HTML**：运行 `scripts/rebuild_and_verify.py`（多页项目先运行 `scripts/asset_library.py --from-shared-dir`，汇总多页 v3 `layout.json` 后运行 `--build-overview`）输出 `layers_1to1/`、对比图与离线可点击 HTML（`rebuilt_preview.html` / `all_pages_overview.html`，侧边栏展示可折叠 UI 目录树与锚点徽章，悬停/点击实时叠加父框与锚点准星）；实际看图检查并在 `tasks.md` 分别记录程序与视觉结论。
 
 ### 阶段 7：交付、按需引擎导出与严格校验
 

@@ -12,6 +12,7 @@ import yaml
 from PIL import Image
 
 from layout_utils import (
+    compute_anchored_rect,
     compute_nine_slice_target_margins,
     confirmed_layout,
     is_int,
@@ -111,7 +112,7 @@ def export_independent_v3(
 
     canvas_w = float(layout["canvas"]["width"])
     canvas_h = float(layout["canvas"]["height"])
-    half_w, half_h = canvas_w / 2.0, canvas_h / 2.0
+    canvas_rect = (0.0, 0.0, canvas_w, canvas_h)
     raw_sid = layout.get("screen_id") if isinstance(layout.get("screen_id"), str) else None
     screen_id = page_id or raw_sid
     placements = []
@@ -119,6 +120,27 @@ def export_independent_v3(
     frames_cocos = {}
     resources_godot = {}
     sprites_generic = {}
+
+    node_rects: dict[str, tuple[float, float, float, float]] = {}
+    for grp in layout.get("groups") or []:
+        node_rects[grp["id"]] = (float(grp["x"]), float(grp["y"]), float(grp["width"]), float(grp["height"]))
+    for lyr in layout["layers"]:
+        node_rects[lyr["id"]] = (float(lyr["x"]), float(lyr["y"]), float(lyr["width"]), float(lyr["height"]))
+
+    groups_out = []
+    for grp in layout.get("groups") or []:
+        pid_ref = grp.get("parent")
+        prect = node_rects.get(pid_ref, canvas_rect) if pid_ref else canvas_rect
+        grect = node_rects[grp["id"]]
+        anc_info = compute_anchored_rect(grect, prect, grp.get("anchor"))
+        groups_out.append({
+            "id": grp["id"],
+            "name": grp.get("name", grp["id"]),
+            "zIndex": int(grp.get("zIndex", -1)),
+            "parent": pid_ref,
+            "topLeft": {"x": grp["x"], "y": grp["y"], "width": grp["width"], "height": grp["height"]},
+            **anc_info,
+        })
 
     for layer in sorted(layout["layers"], key=lambda item: (int(item.get("zIndex", 0)), str(item.get("id", "")))):
         asset_path = resolve_v3_path(project_root, layer["file"], layout_dir, screen_id, must_exist=True)
@@ -136,22 +158,23 @@ def export_independent_v3(
             else {"type": str(slice_spec.get("type", "full")) if isinstance(slice_spec, dict) else "full", "margins": [0, 0, 0, 0]}
         )
 
-        cx = float(layer.get("centerX", float(layer["x"]) + float(layer["width"]) / 2.0))
-        cy = float(layer.get("centerY", float(layer["y"]) + float(layer["height"]) / 2.0))
+        pid_ref = layer.get("parent")
+        prect = node_rects.get(pid_ref, canvas_rect) if pid_ref else canvas_rect
+        lrect = (float(layer["x"]), float(layer["y"]), float(layer["width"]), float(layer["height"]))
+        anc_info = compute_anchored_rect(lrect, prect, layer.get("anchor"))
         placements.append({
             "id": layer_id,
             "zIndex": int(layer["zIndex"]),
+            "parent": pid_ref,
             "texture": texture_rel,
             "topLeft": {"x": layer["x"], "y": layer["y"], "width": layer["width"], "height": layer["height"]},
-            "anchoredX": round(cx - half_w, 2),
-            "anchoredY": round(half_h - cy, 2),
-            "sizeDelta": [layer["width"], layer["height"]],
+            **anc_info,
         })
         sprites_unity.append({
             "name": layer_id,
             "texture": texture_rel,
             "rect": [0, 0, width, height],
-            "pivot": [0.5, 0.5],
+            "pivot": anc_info["anchor"]["pivot"],
             "border": [left, bottom, right, top],
             "pixelsPerUnit": 100,
         })
@@ -173,13 +196,17 @@ def export_independent_v3(
             "slice": scaled_slice,
         }
 
+    extra: dict[str, Any] = {}
+    if groups_out:
+        extra["groups"] = groups_out
+
     if engine == "unity":
-        return {"spriteMode": "Single", "sprites": sprites_unity, "placements": placements}
+        return {"spriteMode": "Single", "sprites": sprites_unity, "placements": placements, **extra}
     if engine == "cocos":
-        return {"frames": frames_cocos, "placements": placements}
+        return {"frames": frames_cocos, "placements": placements, **extra}
     if engine == "godot":
-        return {"resources": resources_godot, "placements": placements}
-    return {"sprites": sprites_generic, "placements": placements}
+        return {"resources": resources_godot, "placements": placements, **extra}
+    return {"sprites": sprites_generic, "placements": placements, **extra}
 
 
 def export_independent_images(

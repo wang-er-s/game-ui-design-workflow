@@ -17,6 +17,95 @@ from PIL import Image
 ID_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SLICE_TYPES = {"1:1", "9-slice", "full", "tile"}
 
+# Standard UGUI / Cocos bottom-left Y-up normalized anchors: preset -> (min, max, pivot)
+ANCHOR_PRESETS: dict[str, tuple[tuple[float, float], tuple[float, float], tuple[float, float]]] = {
+    "top-left": ((0.0, 1.0), (0.0, 1.0), (0.5, 0.5)),
+    "top-center": ((0.5, 1.0), (0.5, 1.0), (0.5, 0.5)),
+    "top-right": ((1.0, 1.0), (1.0, 1.0), (0.5, 0.5)),
+    "middle-left": ((0.0, 0.5), (0.0, 0.5), (0.5, 0.5)),
+    "center": ((0.5, 0.5), (0.5, 0.5), (0.5, 0.5)),
+    "middle-right": ((1.0, 0.5), (1.0, 0.5), (0.5, 0.5)),
+    "bottom-left": ((0.0, 0.0), (0.0, 0.0), (0.5, 0.5)),
+    "bottom-center": ((0.5, 0.0), (0.5, 0.0), (0.5, 0.5)),
+    "bottom-right": ((1.0, 0.0), (1.0, 0.0), (0.5, 0.5)),
+    "stretch-full": ((0.0, 0.0), (1.0, 1.0), (0.5, 0.5)),
+    "stretch-top": ((0.0, 1.0), (1.0, 1.0), (0.5, 1.0)),
+    "stretch-bottom": ((0.0, 0.0), (1.0, 0.0), (0.5, 0.0)),
+    "stretch-left": ((0.0, 0.0), (0.0, 1.0), (0.0, 0.5)),
+    "stretch-right": ((1.0, 0.0), (1.0, 1.0), (1.0, 0.5)),
+}
+
+
+def resolve_anchor(anchor: Any) -> dict[str, Any]:
+    """Normalize a preset name or anchor dict into {preset, min, max, pivot}."""
+    if anchor is None:
+        mn, mx, pv = ANCHOR_PRESETS["center"]
+        return {"preset": "center", "min": list(mn), "max": list(mx), "pivot": list(pv)}
+    if isinstance(anchor, str):
+        key = anchor.strip().lower()
+        if key not in ANCHOR_PRESETS:
+            raise ValueError(f"unsupported anchor preset: {anchor!r}")
+        mn, mx, pv = ANCHOR_PRESETS[key]
+        return {"preset": key, "min": list(mn), "max": list(mx), "pivot": list(pv)}
+    if isinstance(anchor, dict):
+        preset = anchor.get("preset")
+        if preset is not None and (not isinstance(preset, str) or (preset != "custom" and preset.strip().lower() not in ANCHOR_PRESETS)):
+            raise ValueError(f"unsupported anchor.preset: {preset!r}")
+        base_key = preset.strip().lower() if isinstance(preset, str) and preset.strip().lower() in ANCHOR_PRESETS else "center"
+        base_min, base_max, base_pv = ANCHOR_PRESETS[base_key]
+        mn = anchor.get("min", list(base_min))
+        mx = anchor.get("max", list(base_max))
+        pv = anchor.get("pivot", list(base_pv))
+        for label, vec in (("min", mn), ("max", mx), ("pivot", pv)):
+            if not isinstance(vec, list) or len(vec) != 2 or not all(is_num(v) and 0.0 <= float(v) <= 1.0 for v in vec):
+                raise ValueError(f"anchor.{label} must be [x, y] with values in [0, 1]")
+        if float(mn[0]) > float(mx[0]) or float(mn[1]) > float(mx[1]):
+            raise ValueError("anchor.min must be <= anchor.max on both axes")
+        return {
+            "preset": preset or "custom",
+            "min": [round(float(mn[0]), 4), round(float(mn[1]), 4)],
+            "max": [round(float(mx[0]), 4), round(float(mx[1]), 4)],
+            "pivot": [round(float(pv[0]), 4), round(float(pv[1]), 4)],
+        }
+    raise ValueError(f"invalid anchor specification: {anchor!r}")
+
+
+def compute_anchored_rect(
+    rect: tuple[float, float, float, float],
+    parent_rect: tuple[float, float, float, float],
+    anchor: Any,
+) -> dict[str, Any]:
+    """Compute exact Unity/Cocos Y-up anchored coords (anchoredPosition, sizeDelta, offsetMin/Max) relative to parent."""
+    cx, cy, cw, ch = rect
+    px, py, pw, ph = parent_rect
+    norm = resolve_anchor(anchor)
+    ax0, ay0 = norm["min"]
+    ax1, ay1 = norm["max"]
+    pvx, pvy = norm["pivot"]
+
+    child_left = cx - px
+    child_right = (cx + cw) - px
+    child_bottom = (py + ph) - (cy + ch)
+    child_top = (py + ph) - cy
+
+    off_min_x = child_left - ax0 * pw
+    off_min_y = child_bottom - ay0 * ph
+    off_max_x = child_right - ax1 * pw
+    off_max_y = child_top - ay1 * ph
+
+    size_x = off_max_x - off_min_x
+    size_y = off_max_y - off_min_y
+    anc_x = off_min_x + size_x * pvx
+    anc_y = off_min_y + size_y * pvy
+    return {
+        "anchor": norm,
+        "anchoredX": round(anc_x, 2),
+        "anchoredY": round(anc_y, 2),
+        "sizeDelta": [round(size_x, 2), round(size_y, 2)],
+        "offsetMin": [round(off_min_x, 2), round(off_min_y, 2)],
+        "offsetMax": [round(off_max_x, 2), round(off_max_y, 2)],
+    }
+
 
 def is_int(value: Any) -> bool:
     """Return True strictly for integers (rejecting booleans)."""
@@ -367,7 +456,7 @@ def _validate_slice_spec(
             raise ValueError(f"layer {layer_id!r} 9-slice margins_ratio must leave a positive center")
 
 
-def _validate_texts(texts: Any) -> None:
+def _validate_texts(texts: Any, valid_parents: set[str] | None = None) -> None:
     if texts is None:
         return
     if not isinstance(texts, list):
@@ -381,6 +470,71 @@ def _validate_texts(texts: Any) -> None:
                 raise ValueError(f"texts[{idx}].{num_key} must be numeric")
         if entry.get("zIndex") is not None and not is_int(entry.get("zIndex")):
             raise ValueError(f"texts[{idx}].zIndex must be an integer")
+        if entry.get("anchor") is not None:
+            resolve_anchor(entry["anchor"])
+        parent = entry.get("parent")
+        if parent is not None:
+            if not isinstance(parent, str) or not parent.strip():
+                raise ValueError(f"texts[{idx}].parent must be a non-empty string or null")
+            if valid_parents is not None and parent not in valid_parents:
+                raise ValueError(f"texts[{idx}].parent references unknown node: {parent!r}")
+
+
+def _validate_groups_and_hierarchy(
+    groups: Any,
+    layers: list[dict[str, Any]],
+    layer_ids: set[str],
+) -> set[str]:
+    """Validate optional virtual groups[], parent references, anchor specs, and acyclicity."""
+    parent_map: dict[str, str | None] = {}
+    group_ids: set[str] = set()
+    if groups is not None:
+        if not isinstance(groups, list):
+            raise ValueError("layout 'groups' must be a list")
+        for idx, grp in enumerate(groups):
+            if not isinstance(grp, dict):
+                raise ValueError(f"groups[{idx}] must be an object")
+            gid = grp.get("id")
+            if not isinstance(gid, str) or not gid or gid in group_ids or gid in layer_ids:
+                raise ValueError(f"duplicate or invalid group id: {gid!r}")
+            group_ids.add(gid)
+            for coord in ("x", "y"):
+                if not is_num(grp.get(coord)):
+                    raise ValueError(f"group {gid!r} requires numeric {coord}")
+            for dim in ("width", "height"):
+                if not is_num(grp.get(dim)) or float(grp[dim]) <= 0:
+                    raise ValueError(f"group {gid!r} requires positive numeric {dim}")
+            if grp.get("zIndex") is not None and not is_int(grp.get("zIndex")):
+                raise ValueError(f"group {gid!r} zIndex must be an integer")
+            if grp.get("anchor") is not None:
+                resolve_anchor(grp["anchor"])
+            p = grp.get("parent")
+            if p is not None and (not isinstance(p, str) or not p.strip()):
+                raise ValueError(f"group {gid!r} parent must be a non-empty string or null")
+            parent_map[gid] = p
+
+    for layer in layers:
+        lid = layer["id"]
+        if layer.get("anchor") is not None:
+            resolve_anchor(layer["anchor"])
+        p = layer.get("parent")
+        if p is not None and (not isinstance(p, str) or not p.strip()):
+            raise ValueError(f"layer {lid!r} parent must be a non-empty string or null")
+        parent_map[lid] = p
+
+    all_nodes = layer_ids | group_ids
+    for nid, p in parent_map.items():
+        if p is not None and p not in all_nodes:
+            raise ValueError(f"node {nid!r} parent references unknown node: {p!r}")
+        # Cycle check
+        seen = {nid}
+        cur = p
+        while cur is not None:
+            if cur in seen:
+                raise ValueError(f"cyclic parent reference detected at node {nid!r}")
+            seen.add(cur)
+            cur = parent_map.get(cur)
+    return all_nodes
 
 
 def validate_layout(
@@ -490,7 +644,8 @@ def validate_layout(
                 raise ValueError(f"layer {lid!r}: shared_ref {shared_ref!r} not found in shared library or assets/shared/layers")
         _validate_slice_spec(layer.get("slice"), lid, file_size, hires_size)
 
-    _validate_texts(data.get("texts"))
+    all_nodes = _validate_groups_and_hierarchy(data.get("groups"), layers, seen_layer_ids)
+    _validate_texts(data.get("texts"), valid_parents=all_nodes)
     return files
 
 

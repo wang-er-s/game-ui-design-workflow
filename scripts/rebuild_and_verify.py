@@ -826,6 +826,7 @@ def build_overview(
                 "metrics": metrics,
                 "warnings": warnings_count,
                 "layoutSha256": layout_sha256,
+                "groups": page_data.get("groups") or [],
                 "layers": inline_layers,
                 "texts": texts,
             }
@@ -1235,6 +1236,7 @@ def rebuild_and_verify(
             "canvas": {"width": canvas_w, "height": canvas_h},
             "coordinateOrigin": data.get("coordinateOrigin", "top-left"),
             "metrics": metrics,
+            "groups": data.get("groups") or [],
             "layers": inline_layers,
             "texts": texts,
         },

@@ -280,13 +280,14 @@
   <aside class="sidebar">
     <div class="side-head">
       <div class="side-head-row">
-        <span class="side-title" id="layerListTitle">图层清单 (顶→底)</span>
-        <div style="display:flex;gap:6px;">
-          <button id="btnAllOn">全部显示</button>
-          <button id="btnAllOff">全部隐藏</button>
+        <span class="side-title" id="layerListTitle">UI 目录树 & 锚点</span>
+        <div style="display:flex;gap:5px;">
+          <button id="btnTreeMode" class="active" title="切换 UI 目录树 / 扁平图层">目录树</button>
+          <button id="btnAllOn">全显</button>
+          <button id="btnAllOff">全隐</button>
         </div>
       </div>
-      <input id="layerFilter" class="search-input" type="search" placeholder="筛选图层 ID / 散图路径 / shared_ref..." />
+      <input id="layerFilter" class="search-input" type="search" placeholder="筛选节点 ID / 锚点 / 路径 / shared_ref..." />
     </div>
     <div class="layer-list" id="layerList"></div>
     <div class="inspector" id="inspector">
@@ -478,10 +479,12 @@ const textLayer = document.createElement("div");
 textLayer.style.position = "absolute";
 textLayer.style.inset = "0";
 textLayer.style.pointerEvents = "none";
-for (const t of (layoutData.texts || [])) {
+const textElById = new Map();
+(layoutData.texts || []).forEach((t, idx) => {
   const el = document.createElement("div");
   el.className = "text-node";
   el.textContent = t.text || "";
+  const tid = t.id || ("txt_" + String(idx + 1).padStart(2, "0"));
   const tz = (t.zIndex != null && Number.isFinite(Number(t.zIndex))) ? Number(t.zIndex) : 9000;
   el.style.zIndex = String(tz);
   const isCentered = (t.centerX != null && t.centerY != null);
@@ -500,7 +503,8 @@ for (const t of (layoutData.texts || [])) {
     el.style.paintOrder = "stroke fill";
   }
   textLayer.appendChild(el);
-}
+  textElById.set(tid, el);
+});
 isolatedRenderRoot.appendChild(textLayer);
 
 // Build shared_ref outline boxes on both Original & Rebuilt stages
@@ -529,63 +533,35 @@ function renderSharedOutlines() {
   rebuiltSharedOutlines.classList.toggle("visible", showSharedOutlines);
 }
 
-// Sidebar shows top-most layer first
-for (const layer of [...sortedLayers].reverse()) {
-  const row = document.createElement("div");
-  row.className = "layer-item" + (layer.shared_ref ? " is-shared" : "");
-  row.dataset.id = layer.id;
+const uiTree = buildUiHierarchyModel(layoutData.groups || [], sortedLayers, layoutData.texts || [], W, H);
+let treeMode = true;
+const collapsedIds = new Set();
 
-  const cb = document.createElement("input");
-  cb.type = "checkbox";
-  cb.checked = true;
-  cb.addEventListener("click", (e) => e.stopPropagation());
-  cb.addEventListener("change", () => {
-    const img = imgById.get(layer.id);
-    if (img) img.style.display = cb.checked ? "block" : "none";
-    row.classList.toggle("hidden-layer", !cb.checked);
-    if (showSharedOutlines) renderSharedOutlines();
+function renderSidebarList() {
+  renderHierarchySidebar({
+    container: layerList,
+    model: uiTree,
+    treeMode,
+    collapsedIds,
+    imgById,
+    textElById,
+    cbById,
+    rowById,
+    focusedSharedRef: null,
+    onHover: setHover,
+    onSelect: toggleSelect,
+    onVisibilityChange: () => { if (showSharedOutlines) renderSharedOutlines(); },
+    onToggleCollapse: (id) => {
+      if (collapsedIds.has(id)) collapsedIds.delete(id);
+      else collapsedIds.add(id);
+      renderSidebarList();
+      refreshHighlight();
+    },
   });
-  row.appendChild(cb);
-  cbById.set(layer.id, cb);
-
-  const thumb = document.createElement("div");
-  thumb.className = "layer-thumb";
-  const timg = document.createElement("img");
-  timg.src = layer.previewSrc;
-  timg.alt = "";
-  thumb.appendChild(timg);
-  row.appendChild(thumb);
-
-  const z = document.createElement("span");
-  z.className = "z";
-  z.textContent = "z" + layer.zIndex;
-  row.appendChild(z);
-
-  const nm = document.createElement("span");
-  nm.className = "name";
-  nm.textContent = layer.id;
-  nm.title = layer.file || layer.previewSrc;
-  row.appendChild(nm);
-
-  if (layer.shared_ref) {
-    const badge = document.createElement("span");
-    badge.className = "shared-tag";
-    badge.textContent = "公共";
-    badge.title = "shared_ref: " + layer.shared_ref;
-    row.appendChild(badge);
-  }
-
-  const dm = document.createElement("span");
-  dm.className = "dim";
-  dm.textContent = `${layer.width}×${layer.height}`;
-  row.appendChild(dm);
-
-  row.addEventListener("mouseenter", () => setHover(layer.id));
-  row.addEventListener("mouseleave", () => setHover(null));
-  row.addEventListener("click", () => toggleSelect(layer.id));
-  layerList.appendChild(row);
-  rowById.set(layer.id, row);
+  const q = document.getElementById("layerFilter").value.trim().toLowerCase();
+  if (q) applyLayerFilter(q);
 }
+renderSidebarList();
 
 // Manifest modal table
 const manifestTbody = document.getElementById("manifestTbody");
@@ -600,36 +576,44 @@ for (const layer of sortedLayers) {
   manifestTbody.appendChild(tr);
 }
 
-function inspectLayer(layer) {
-  if (!layer) {
-    inspector.innerHTML = '<div class="insp-empty">悬停或点击图层查看散图路径、shared_ref 归属与 Unity / Cocos 坐标换算值</div>';
+function inspectLayer(node) {
+  if (!node) {
+    inspector.innerHTML = '<div class="insp-empty">悬停或点击节点查看目录归属、锚点预设、散图路径与相对坐标</div>';
     return;
   }
-  const cx = layer.centerX ?? (layer.x + layer.width / 2);
-  const cy = layer.centerY ?? (layer.y + layer.height / 2);
-  const ax = +(cx - W / 2).toFixed(2);
-  const ay = +(H / 2 - cy).toFixed(2);
-  const sharedBadge = layer.shared_ref
-    ? `<span class="shared-tag">shared_ref: ${escHtml(layer.shared_ref)}</span>`
-    : `<span class="unique-tag">页面独有 Unique</span>`;
-  const sliceTxt = sliceSummaryHtml(layer.slice).replace(/^ \| /, " &nbsp;|&nbsp; ");
+  const info = computeAnchoredSummary(node, uiTree);
+  const anc = node.anchor;
+  const thumbHtml = node.kind === "layer"
+    ? `<div class="insp-thumb"><img src="${escHtml(node.previewSrc)}" alt="" /></div>`
+    : `<div class="insp-thumb" style="font-weight:700;font-size:18px;color:${node.kind === "text" ? "#d8b4fe" : "#86efac"};">${node.kind === "text" ? "T" : "G"}</div>`;
+  const badgeHtml = node.kind === "layer"
+    ? (node.shared_ref ? `<span class="shared-tag">shared_ref: ${escHtml(node.shared_ref)}</span>` : `<span class="unique-tag">页面独有 Unique</span>`)
+    : `<span class="unique-tag">${node.kind === "text" ? "Text 文本节点" : "Group 逻辑容器"}</span>`;
+  const sliceTxt = node.kind === "layer" ? sliceSummaryHtml(node.slice).replace(/^ \| /, " &nbsp;|&nbsp; ") : "";
+  const coordStr = info.isStretch
+    ? `offsetMin=(${info.offsetMin.join(", ")}), offsetMax=(${info.offsetMax.join(", ")})`
+    : `anchored=(${info.anchoredX}, ${info.anchoredY}), sizeDelta=(${info.sizeDelta.join(", ")})`;
   inspector.innerHTML =
     `<div class="insp-top">` +
-      `<div class="insp-thumb"><img src="${escHtml(layer.previewSrc)}" alt="" /></div>` +
+      thumbHtml +
       `<div style="min-width:0;flex:1;">` +
-        `<div class="insp-title">${escHtml(layer.id)} <span style="color:#7dd3fc;font-family:monospace;font-size:11px;">(z=${layer.zIndex})</span></div>` +
-        `<div style="margin-top:3px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${sharedBadge}</div>` +
+        `<div class="insp-title">${escHtml(node.id)} <span style="color:#7dd3fc;font-family:monospace;font-size:11px;">(z=${node.zIndex})</span></div>` +
+        `<div style="margin-top:3px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${badgeHtml}<span class="anchor-badge">⚓ ${escHtml(anc.preset)}</span></div>` +
       `</div>` +
     `</div>` +
     `<div class="insp-grid">` +
-      `<div><span class="k">散图路径:</span> <span class="insp-path">${escHtml(layer.file || layer.previewSrc)}</span></div>` +
-      `<div><span class="k">BBox:</span> [${layer.x}, ${layer.y}, ${layer.width}, ${layer.height}]${sliceTxt}</div>` +
-      `<div><span class="k">Unity / Cocos:</span> anchored=(${ax}, ${ay}), sizeDelta=(${layer.width}, ${layer.height})</div>` +
+      `<div><span class="k">父节点:</span> ${escHtml(info.parentLabel)} &nbsp;|&nbsp; <span class="k">锚点:</span> min[${anc.min.join(",")}] max[${anc.max.join(",")}]</div>` +
+      (node.kind === "layer" ? `<div><span class="k">散图路径:</span> <span class="insp-path">${escHtml(node.file || node.previewSrc)}</span></div>` : "") +
+      (node.kind === "text" ? `<div><span class="k">文本内容:</span> "${escHtml(node.text)}" (${node.fontSize}px)</div>` : "") +
+      `<div><span class="k">BBox:</span> [${node.x}, ${node.y}, ${node.width}, ${node.height}]${sliceTxt}</div>` +
+      `<div><span class="k">相对坐标:</span> ${coordStr}</div>` +
     `</div>`;
 }
 
-function updateSyncBbox(layer) {
-  applySyncBboxTargets([[origSyncBbox, origSyncLabel], [rebuiltSyncBbox, rebuiltSyncLabel]], layer);
+function updateSyncBbox(node) {
+  applySyncBboxTargets([[origSyncBbox, origSyncLabel], [rebuiltSyncBbox, rebuiltSyncLabel]], node);
+  renderAnchorOverlay(origStage, node, uiTree);
+  renderAnchorOverlay(stage, node, uiTree);
 }
 
 function refreshHighlight() {
@@ -638,9 +622,9 @@ function refreshHighlight() {
     row.classList.toggle("hovered", id === hoveredId);
     row.classList.toggle("selected", id === selectedId);
   }
-  const layer = activeId ? sortedLayers.find(l => l.id === activeId) : null;
-  updateSyncBbox(layer);
-  inspectLayer(layer);
+  const node = activeId ? uiTree.nodesById.get(activeId) : null;
+  updateSyncBbox(node);
+  inspectLayer(node);
 }
 
 function setHover(id) {
@@ -818,14 +802,21 @@ btnSharedOutline.onclick = () => {
   renderSharedOutlines();
 };
 
-document.getElementById("layerFilter").addEventListener("input", (e) => {
-  const q = e.target.value.trim().toLowerCase();
-  for (const layer of sortedLayers) {
-    const row = rowById.get(layer.id);
-    if (!row) continue;
-    const hay = `${layer.id} ${layer.file || ""} ${layer.shared_ref || ""}`.toLowerCase();
-    row.style.display = (!q || hay.includes(q)) ? "flex" : "none";
+function applyLayerFilter(q) {
+  for (const row of rowById.values()) {
+    row.style.display = (!q || (row.dataset.search || "").includes(q)) ? "flex" : "none";
   }
+}
+document.getElementById("btnTreeMode").onclick = (e) => {
+  treeMode = !treeMode;
+  e.currentTarget.classList.toggle("active", treeMode);
+  e.currentTarget.textContent = treeMode ? "目录树" : "扁平层";
+  document.getElementById("layerListTitle").textContent = treeMode ? "UI 目录树 & 锚点" : "图层清单 (顶→底)";
+  renderSidebarList();
+  refreshHighlight();
+};
+document.getElementById("layerFilter").addEventListener("input", (e) => {
+  applyLayerFilter(e.target.value.trim().toLowerCase());
 });
 
 const manifestModal = document.getElementById("manifestModal");

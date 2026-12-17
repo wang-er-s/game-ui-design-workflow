@@ -19,9 +19,10 @@ description: Directly splits approved game UI pages into clean opaque background
 2. **Step 2（两级提取）**：均匀底板无遮挡图标优先 `matte_extract.py --crop-roi` 零 AI 直抠；其余用 `--crop-pad 32 --crop-only` 裁出局部原图，优先调用内置 `image-generator`（严禁缺权限时静默降级重绘，应委派给有权限子代理）套用 [layer-bg.txt](references/regeneration-prompts/layer-bg.txt) / [layer-element.txt](references/regeneration-prompts/layer-element.txt) 执行**原位提取**（仅写通用实体词 + 位置 + 移除项）。仅出不透明图时启用 `#FF00FF` 色键 + 4 铁律（每批 3–5 张，最多重试 2 次）。
 3. **Step 3（抠图）**：`scripts/matte_extract.py`（泛洪 + 可选 `--no-holes` + 反混合去溢色 + `--pad 0` + `--min-component-area`）。
 4. **Step 4（1px 测量）**：`scripts/measure_layers.py`（`diff-bg` / `diff-container` / `match-bg` / `check-symmetry`），误差 ±1px。
-5. **Step 5（双目录与 v3 布局）**：输出 `layers/`（高清）与 `layers_1to1/`（可拉伸底板声明 `slice: {"type": "9-slice", ...}`），编写 v3 `layout.json`（含 `zIndex`、可选 `shadow` 与 `texts[]`）。
-6. **Step 6（三重可视化验收）**：运行 `scripts/rebuild_and_verify.py` 导出 `comparison_side_by_side.png`、`zoom_verify_*.png`、`verification_report.json` 及离线 `rebuilt_preview.html`（支持 `--template` 覆盖与并排/叠加/卷帘实时拼装）。
-7. **多页公共复用与总览台**：同类公共控件仅从单基准源提取 1 份（不合并异形圆角、不打碎复合弹窗），用 `scripts/asset_library.py build --from-shared-dir` 构建 `contracts/asset-library.json`，汇总多页索引 `layout.json` 后运行 `rebuild_and_verify.py --build-overview` 输出 `verification/all_pages_overview.html` 与根级 `verification_report.json`。需中途对比审核公共图时按 [shared-resource-review.md](references/shared-resource-review.md) 执行；局部蒙版修补或可选 CLI 调用见 [restoration-workflow.md](references/restoration-workflow.md)。
+5. **Step 5（双目录与 v3 布局）**：输出 `layers/`（高清）与 `layers_1to1/`（可拉伸底板声明 `slice: {"type": "9-slice", ...}`），编写 v3 `layout.json`（含 `zIndex`、可选 `groups[]`、`shadow` 与 `texts[]`）。
+6. **Step 5.5（UI 目录树与锚点）**：运行 `scripts/build_ui_tree.py <layout.json> --print-tree` 自动推断/校验每个节点的父子归属 `parent` 与锚点 `anchor`（9 宫格 + `stretch-*`），保留手工覆盖，供离线 HTML 验收与引擎导出生成真实树状 Prefab。
+7. **Step 6（三重可视化验收）**：运行 `scripts/rebuild_and_verify.py` 导出 `comparison_side_by_side.png`、`zoom_verify_*.png`、`verification_report.json` 及离线 `rebuilt_preview.html`（侧边栏含可折叠 UI 目录树、锚点徽章与画布锚点准星，支持 `--template` 覆盖与并排/叠加/卷帘实时拼装）。
+8. **多页公共复用与总览台**：同类公共控件仅从单基准源提取 1 份（不合并异形圆角、不打碎复合弹窗），用 `scripts/asset_library.py build --from-shared-dir` 构建 `contracts/asset-library.json`，汇总多页索引 `layout.json` 后运行 `rebuild_and_verify.py --build-overview` 输出 `verification/all_pages_overview.html` 与根级 `verification_report.json`。需中途对比审核公共图时按 [shared-resource-review.md](references/shared-resource-review.md) 执行；局部蒙版修补或可选 CLI 调用见 [restoration-workflow.md](references/restoration-workflow.md)。
 
 ## 验收标准
 

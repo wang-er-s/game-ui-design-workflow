@@ -42,7 +42,7 @@ python3 scripts/export_engine_manifest.py specs/<project-id> --force
 
 - 导出器会校验用户 `delivery` 验收记录与当前 `layout.json` 及图片哈希一致；缺少匹配用户验收或文件变动时拒绝导出（`--force` 不跳过验收检查，`source: test` 不放行）。
 - 支持的清单格式：
-  - **Unity JSON**：单图 `spriteMode: Single`（或 Atlas `Multiple`）、rect、pivot、border、pixelsPerUnit，及完整 `layout`（含换算后的 `anchoredX` / `anchoredY` / `sizeDelta` 与 `texts`）。
+  - **Unity JSON**：单图 `spriteMode: Single`（或 Atlas `Multiple`）、rect、pivot、border、pixelsPerUnit，及完整 `layout`（含 `groups`、`parent`、`anchor`、相对父节点的 `anchoredX` / `anchoredY` / `sizeDelta` / `offsetMin` / `offsetMax` 与 `texts`）。配套 Unity Editor 导入器见 `unity/Editor/GameUiWorkflowImporter.cs`（放入 Unity 工程 `Assets/Editor/`，通过菜单 `Tools > Game UI Workflow > Import Unity JSON...` 或 `-executeMethod GameUiWorkflow.GameUiWorkflowImporter.ImportFromCommandLine` 自动写入 `spriteBorder`、按目录树嵌套节点并应用真实锚点生成 UGUI `.prefab`）。
   - **Cocos JSON**：frame rect、original size、cap insets 与 `layout`。
   - **Godot JSON**：texture、region、patch margins 与 `layout`。
   - **Generic JSON**：图层、文字与元数据清单。

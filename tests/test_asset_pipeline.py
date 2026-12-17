@@ -132,6 +132,24 @@ class AssetPipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not confirmed"):
             export_manifests(project, atlas_path, contract_path, force=True)
 
+    def test_unity_editor_importer_exists_and_matches_manifest_contract(self) -> None:
+        importer = ROOT / "unity" / "Editor" / "GameUiWorkflowImporter.cs"
+        self.assertTrue(importer.is_file(), f"Missing Unity importer: {importer}")
+        src = importer.read_text(encoding="utf-8")
+        for token in (
+            'MenuItem("Tools/Game UI Workflow/Import Unity JSON...")',
+            "ImportFromCommandLine",
+            "spriteMode",
+            "sprites",
+            "placements",
+            "anchoredX",
+            "anchoredY",
+            "sizeDelta",
+            "spriteBorder",
+            "SaveAsPrefabAsset",
+        ):
+            self.assertIn(token, src, f"Missing contract token in Unity importer: {token}")
+
 
 if __name__ == "__main__":
     unittest.main()
