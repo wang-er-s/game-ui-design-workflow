@@ -117,6 +117,8 @@ namespace GameUiWorkflow
             public float? centerY;
             public float? fontSize;
             public float? font_size;
+            public string fontWeight;
+            public string font_weight;
             public string color;
             public string fill;
             public string strokeColor;
@@ -126,6 +128,16 @@ namespace GameUiWorkflow
             public float? stroke_width;
             public string align;
             public int? zIndex;
+            public string font;
+            public float? letterSpacing;
+        }
+
+        [Serializable]
+        private class BitmapFontManifestEntry
+        {
+            public string fnt;
+            public string texture;
+            public string tpJson;
         }
 
         [Serializable]
@@ -632,6 +644,14 @@ namespace GameUiWorkflow
                     loadedSprites[req.Key] = sprite;
                 }
 
+                // 2.5 Import referenced BMFont bitmap fonts (.fnt + .png) as TMP_FontAsset (Color Bitmap).
+                var loadedBitmapFonts = ImportBitmapFonts(
+                    resolvedManifest,
+                    sourceRoot,
+                    outputDirectory,
+                    pages,
+                    copiedFiles);
+
                 // 3. Build & save one UGUI Prefab per page.
                 ResolveComponentTypes();
                 var prefabPaths = new List<string>(pages.Count);
@@ -793,16 +813,36 @@ namespace GameUiWorkflow
                                 ApplyAnchoredRect(rt, tRect, parentBounds, ResolveAnchorToken(tx.anchor));
 
                                 var tmp = (TextMeshProUGUI)go.AddComponent(s_TextType);
-                                if (resolvedFont != null) tmp.font = resolvedFont;
                                 tmp.text = tx.text ?? "";
                                 tmp.fontSize = fs;
-                                tmp.color = ParseCssColor(tx.color ?? tx.fill, Color.white);
                                 tmp.alignment = alignment;
+#if UNITY_6000_0_OR_NEWER
+                                tmp.textWrappingMode = TextWrappingModes.NoWrap;
+#else
                                 tmp.enableWordWrapping = false;
+#endif
                                 tmp.overflowMode = TextOverflowModes.Overflow;
                                 tmp.raycastTarget = false;
 
-                                ApplyStroke(tmp, tx.strokeColor ?? tx.stroke_color ?? tx.stroke, tx.strokeWidth ?? tx.stroke_width ?? 0f);
+                                if (!string.IsNullOrWhiteSpace(tx.font) && loadedBitmapFonts.TryGetValue(tx.font, out var bmpFont))
+                                {
+                                    tmp.font = bmpFont;
+                                    tmp.color = Color.white;
+                                    if (tx.letterSpacing.HasValue) tmp.characterSpacing = tx.letterSpacing.Value;
+                                }
+                                else
+                                {
+                                    if (resolvedFont != null) tmp.font = resolvedFont;
+                                    var weightStr = tx.fontWeight ?? tx.font_weight;
+                                    if (!string.IsNullOrWhiteSpace(weightStr) &&
+                                        (string.Equals(weightStr.Trim(), "bold", StringComparison.OrdinalIgnoreCase) ||
+                                         (int.TryParse(weightStr.Trim(), out var wNum) && wNum >= 600)))
+                                    {
+                                        tmp.fontStyle |= FontStyles.Bold;
+                                    }
+                                    tmp.color = ParseCssColor(tx.color ?? tx.fill, Color.white);
+                                    ApplyStroke(tmp, tx.strokeColor ?? tx.stroke_color ?? tx.stroke, tx.strokeWidth ?? tx.stroke_width ?? 0f);
+                                }
                             }
                         }
                     }
@@ -1092,24 +1132,49 @@ namespace GameUiWorkflow
             throw new DirectoryNotFoundException("无法定位与 Unity JSON 配套的切图根目录（需包含 pages/ 或 layers_1to1/）。");
         }
 
+        private static Type FindUiComponentType(string fullPreferred1, string fullPreferred2, string shortName, Type baseType)
+        {
+            Type fallback = null;
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type exact1 = null;
+                Type exact2 = null;
+                try
+                {
+                    exact1 = asm.GetType(fullPreferred1, false);
+                    if (exact1 != null && baseType.IsAssignableFrom(exact1) && !exact1.IsAbstract) return exact1;
+                    exact2 = asm.GetType(fullPreferred2, false);
+                    if (exact2 != null && baseType.IsAssignableFrom(exact2) && !exact2.IsAbstract && fallback == null) fallback = exact2;
+                }
+                catch { /* ignore dynamic/unloadable assembly lookup */ }
+            }
+            if (fallback != null) return fallback;
+
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type[] types;
+                try { types = asm.GetTypes(); }
+                catch (System.Reflection.ReflectionTypeLoadException ex) { types = ex.Types; }
+                catch { continue; }
+                if (types == null) continue;
+                foreach (var t in types)
+                {
+                    if (t == null || !t.IsPublic || t.IsAbstract) continue;
+                    if (t.Name == shortName && baseType.IsAssignableFrom(t)) return t;
+                }
+            }
+            return baseType;
+        }
+
         private static void ResolveComponentTypes()
         {
             if (s_ComponentTypesResolved) return;
             s_ComponentTypesResolved = true;
-            s_ImageType = typeof(Image);
-            s_TextType = typeof(TextMeshProUGUI);
-            s_ButtonType = typeof(Button);
-
-            // Auto-adopt Framework.CustomImage / CustomTextMeshProUGUI / CustomButton when present, without hard compile coupling.
-            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                var img = asm.GetType("Framework.CustomImage", false);
-                if (img != null && typeof(Image).IsAssignableFrom(img)) s_ImageType = img;
-                var txt = asm.GetType("Framework.CustomTextMeshProUGUI", false);
-                if (txt != null && typeof(TextMeshProUGUI).IsAssignableFrom(txt)) s_TextType = txt;
-                var btn = asm.GetType("Framework.CustomButton", false);
-                if (btn != null && typeof(Button).IsAssignableFrom(btn)) s_ButtonType = btn;
-            }
+            // Prefer YIUIFramework.Custom* (e.g. YIUI projects), then Framework.Custom*, then any public Custom* subclass, else plain UGUI/TMP.
+            s_ImageType = FindUiComponentType("YIUIFramework.CustomImage", "Framework.CustomImage", "CustomImage", typeof(Image));
+            s_TextType = FindUiComponentType("YIUIFramework.CustomTextMeshProUGUI", "Framework.CustomTextMeshProUGUI", "CustomTextMeshProUGUI", typeof(TextMeshProUGUI));
+            s_ButtonType = FindUiComponentType("YIUIFramework.CustomButton", "Framework.CustomButton", "CustomButton", typeof(Button));
+            Debug.Log($"[GameUIWorkflow] UI component types: Image={s_ImageType.FullName}, Text={s_TextType.FullName}, Button={s_ButtonType.FullName}");
         }
 
         private static bool IsButtonNodeId(string id)
@@ -1121,6 +1186,265 @@ namespace GameUiWorkflow
                 || low.StartsWith("btn-", StringComparison.Ordinal)
                 || low.StartsWith("button_", StringComparison.Ordinal)
                 || low.StartsWith("button-", StringComparison.Ordinal);
+        }
+
+        private static Dictionary<string, TMP_FontAsset> ImportBitmapFonts(
+            string manifestFile,
+            string sourceRoot,
+            string outputDirectory,
+            List<ResolvedPage> pages,
+            List<string> copiedFiles)
+        {
+            var result = new Dictionary<string, TMP_FontAsset>(StringComparer.Ordinal);
+            var referencedIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var page in pages)
+            {
+                foreach (var tx in page.Texts ?? Array.Empty<LayoutTextSpec>())
+                    if (!string.IsNullOrWhiteSpace(tx?.font))
+                        referencedIds.Add(tx.font.Trim());
+            }
+            if (referencedIds.Count == 0) return result;
+
+            var manifestFonts = new Dictionary<string, BitmapFontManifestEntry>(StringComparer.Ordinal);
+            var rootObj = JObject.Parse(File.ReadAllText(manifestFile));
+            if (rootObj["bitmapFonts"] is JObject bfObj)
+            {
+                foreach (var prop in bfObj.Properties())
+                {
+                    var entry = prop.Value.ToObject<BitmapFontManifestEntry>();
+                    if (entry != null) manifestFonts[prop.Name] = entry;
+                }
+            }
+
+            string fontsDir = ValidateOutput(outputDirectory + "/Fonts");
+            Directory.CreateDirectory(Path.GetFullPath(fontsDir));
+            bool needRefresh = false;
+
+            foreach (var fontRef in referencedIds)
+            {
+                string fntRel = null;
+                string texRel = null;
+                if (manifestFonts.TryGetValue(fontRef, out var entry))
+                {
+                    fntRel = entry.fnt;
+                    texRel = entry.texture;
+                }
+                else if (fontRef.EndsWith(".fnt", StringComparison.OrdinalIgnoreCase))
+                {
+                    fntRel = fontRef;
+                }
+                else
+                {
+                    fntRel = $"assets/fonts/{fontRef}/{fontRef}.fnt";
+                }
+
+                string srcFnt = ResolveSafeSubpath(sourceRoot, fntRel);
+                if (!File.Exists(srcFnt))
+                    throw new FileNotFoundException($"找不到位图字体 .fnt：{fntRel}", srcFnt);
+
+                var parsed = ParseAngelCodeFnt(File.ReadAllText(srcFnt), Path.GetFileNameWithoutExtension(srcFnt));
+                if (string.IsNullOrWhiteSpace(texRel))
+                    texRel = Path.Combine(Path.GetDirectoryName(fntRel) ?? "", parsed.PageFile).Replace('\\', '/');
+                string srcTex = ResolveSafeTexture(sourceRoot, texRel);
+
+                string safeId = SafeName(Path.GetFileNameWithoutExtension(srcFnt));
+                string dstTexAsset = ValidateOutput(fontsDir + "/" + Path.GetFileName(srcTex));
+                string dstFntAsset = ValidateOutput(fontsDir + "/" + Path.GetFileName(srcFnt));
+
+                foreach (var pair in new[] { (srcTex, dstTexAsset), (srcFnt, dstFntAsset) })
+                {
+                    string dstFull = Path.GetFullPath(pair.Item2);
+                    if (dstFull.Equals(pair.Item1, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!File.Exists(dstFull) || !File.ReadAllBytes(dstFull).SequenceEqual(File.ReadAllBytes(pair.Item1)))
+                    {
+                        bool existed = File.Exists(dstFull);
+                        File.Copy(pair.Item1, dstFull, true);
+                        if (!existed) copiedFiles.Add(pair.Item2);
+                        needRefresh = true;
+                    }
+                }
+
+                if (needRefresh)
+                {
+                    AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                    needRefresh = false;
+                }
+
+                var texImporter = AssetImporter.GetAtPath(dstTexAsset) as TextureImporter;
+                if (texImporter != null)
+                {
+                    bool changed = false;
+                    if (texImporter.textureType != TextureImporterType.Default) { texImporter.textureType = TextureImporterType.Default; changed = true; }
+                    if (!texImporter.sRGBTexture) { texImporter.sRGBTexture = true; changed = true; }
+                    if (!texImporter.alphaIsTransparency) { texImporter.alphaIsTransparency = true; changed = true; }
+                    if (texImporter.mipmapEnabled) { texImporter.mipmapEnabled = false; changed = true; }
+                    if (texImporter.npotScale != TextureImporterNPOTScale.None) { texImporter.npotScale = TextureImporterNPOTScale.None; changed = true; }
+                    if (texImporter.textureCompression != TextureImporterCompression.Uncompressed) { texImporter.textureCompression = TextureImporterCompression.Uncompressed; changed = true; }
+                    if (texImporter.wrapMode != TextureWrapMode.Clamp) { texImporter.wrapMode = TextureWrapMode.Clamp; changed = true; }
+                    if (texImporter.filterMode != FilterMode.Bilinear) { texImporter.filterMode = FilterMode.Bilinear; changed = true; }
+                    if (changed) texImporter.SaveAndReimport();
+                }
+
+                var atlasTex = AssetDatabase.LoadAssetAtPath<Texture2D>(dstTexAsset);
+                if (atlasTex == null)
+                    throw new InvalidDataException("无法加载位图字体贴图：" + dstTexAsset);
+
+                string assetPath = ValidateOutput(fontsDir + "/" + safeId + ".asset");
+                var fontAsset = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(assetPath);
+                if (fontAsset == null)
+                {
+                    fontAsset = ScriptableObject.CreateInstance<TMP_FontAsset>();
+                    fontAsset.name = safeId;
+                    AssetDatabase.CreateAsset(fontAsset, assetPath);
+                }
+
+                var shader = Shader.Find("TextMeshPro/Bitmap Custom Atlas")
+                    ?? Shader.Find("TextMeshPro/Sprite")
+                    ?? Shader.Find("TextMeshPro/Bitmap")
+                    ?? Shader.Find("TextMeshPro/Mobile/Bitmap");
+                Material mat = fontAsset.material;
+                if (mat == null)
+                {
+                    mat = new Material(shader);
+                    mat.name = safeId + " Material";
+                    AssetDatabase.AddObjectToAsset(mat, fontAsset);
+                    fontAsset.material = mat;
+                }
+                else if (shader != null && mat.shader != shader)
+                {
+                    mat.shader = shader;
+                }
+                int scaleW = parsed.ScaleW > 0 ? parsed.ScaleW : atlasTex.width;
+                int scaleH = parsed.ScaleH > 0 ? parsed.ScaleH : atlasTex.height;
+                if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", atlasTex);
+                if (mat.HasProperty("_FaceColor")) mat.SetColor("_FaceColor", Color.white);
+                if (mat.HasProperty("_TextureWidth")) mat.SetFloat("_TextureWidth", scaleW);
+                if (mat.HasProperty("_TextureHeight")) mat.SetFloat("_TextureHeight", scaleH);
+
+                var faceInfo = new UnityEngine.TextCore.FaceInfo
+                {
+                    familyName = safeId,
+                    pointSize = parsed.LineHeight,
+                    scale = 1f,
+                    lineHeight = parsed.LineHeight,
+                    ascentLine = parsed.BaseLine,
+                    capLine = parsed.BaseLine,
+                    baseline = 0f,
+                    descentLine = parsed.BaseLine - parsed.LineHeight,
+                };
+                fontAsset.faceInfo = faceInfo;
+                fontAsset.atlasTextures = new[] { atlasTex };
+                fontAsset.atlasPopulationMode = AtlasPopulationMode.Static;
+
+                float minBottom = parsed.BaseLine - parsed.LineHeight;
+                fontAsset.glyphTable.Clear();
+                fontAsset.characterTable.Clear();
+                for (int i = 0; i < parsed.Chars.Count; i++)
+                {
+                    var ch = parsed.Chars[i];
+                    var rect = new UnityEngine.TextCore.GlyphRect(ch.x, scaleH - ch.y - ch.height, ch.width, ch.height);
+                    float bearingY = parsed.BaseLine - ch.yoffset;
+                    var metrics = new UnityEngine.TextCore.GlyphMetrics(ch.width, ch.height, ch.xoffset, bearingY, ch.xadvance);
+                    var glyph = new UnityEngine.TextCore.Glyph((uint)i, metrics, rect, 1f, 0);
+                    fontAsset.glyphTable.Add(glyph);
+                    fontAsset.characterTable.Add(new TMP_Character((uint)ch.id, glyph));
+                    minBottom = Mathf.Min(minBottom, bearingY - ch.height);
+                }
+                faceInfo.descentLine = minBottom;
+                fontAsset.faceInfo = faceInfo;
+
+                // Unity 6 declares atlasWidth/Height/Padding/RenderMode as internal set, and empty m_Version triggers UpgradeFontAsset() clearing glyphs.
+                var soFont = new SerializedObject(fontAsset);
+                var verProp = soFont.FindProperty("m_Version");
+                if (verProp != null) verProp.stringValue = "1.1.0";
+                var wProp = soFont.FindProperty("m_AtlasWidth");
+                if (wProp != null) wProp.intValue = scaleW;
+                var hProp = soFont.FindProperty("m_AtlasHeight");
+                if (hProp != null) hProp.intValue = scaleH;
+                var padProp = soFont.FindProperty("m_AtlasPadding");
+                if (padProp != null) padProp.intValue = 0;
+                var rmProp = soFont.FindProperty("m_AtlasRenderMode");
+                if (rmProp != null)
+                {
+                    rmProp.intValue = Convert.ToInt32(Enum.Parse(typeof(UnityEngine.TextCore.LowLevel.GlyphRenderMode), "COLOR"));
+                }
+                soFont.ApplyModifiedPropertiesWithoutUndo();
+
+                fontAsset.ReadFontAssetDefinition();
+                EditorUtility.SetDirty(mat);
+                EditorUtility.SetDirty(fontAsset);
+                result[fontRef] = fontAsset;
+            }
+
+            AssetDatabase.SaveAssets();
+            return result;
+        }
+
+        private class ParsedFntChar
+        {
+            public int id, x, y, width, height, xoffset, yoffset, xadvance;
+        }
+
+        private class ParsedFntData
+        {
+            public int LineHeight = 64;
+            public int BaseLine = 56;
+            public int ScaleW;
+            public int ScaleH;
+            public string PageFile;
+            public List<ParsedFntChar> Chars = new List<ParsedFntChar>();
+        }
+
+        private static ParsedFntData ParseAngelCodeFnt(string raw, string fallbackName)
+        {
+            var data = new ParsedFntData { PageFile = fallbackName + ".png" };
+            var kvRe = new Regex(@"(\w+)=""([^""]*)""|(\w+)=([^\s]+)");
+            foreach (var rawLine in raw.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var line = rawLine.Trim();
+                if (line.StartsWith("common ", StringComparison.Ordinal))
+                {
+                    foreach (Match m in kvRe.Matches(line))
+                    {
+                        var k = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[3].Value;
+                        var v = m.Groups[2].Success ? m.Groups[2].Value : m.Groups[4].Value;
+                        if (k == "lineHeight" && int.TryParse(v, out var lh)) data.LineHeight = lh;
+                        else if (k == "base" && int.TryParse(v, out var bl)) data.BaseLine = bl;
+                        else if (k == "scaleW" && int.TryParse(v, out var sw)) data.ScaleW = sw;
+                        else if (k == "scaleH" && int.TryParse(v, out var sh)) data.ScaleH = sh;
+                    }
+                }
+                else if (line.StartsWith("page ", StringComparison.Ordinal))
+                {
+                    foreach (Match m in kvRe.Matches(line))
+                    {
+                        var k = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[3].Value;
+                        var v = m.Groups[2].Success ? m.Groups[2].Value : m.Groups[4].Value;
+                        if (k == "file" && !string.IsNullOrWhiteSpace(v)) data.PageFile = v;
+                    }
+                }
+                else if (line.StartsWith("char ", StringComparison.Ordinal))
+                {
+                    var ch = new ParsedFntChar();
+                    bool hasId = false;
+                    foreach (Match m in kvRe.Matches(line))
+                    {
+                        var k = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[3].Value;
+                        var v = m.Groups[2].Success ? m.Groups[2].Value : m.Groups[4].Value;
+                        if (!int.TryParse(v, out var num)) continue;
+                        if (k == "id") { ch.id = num; hasId = true; }
+                        else if (k == "x") ch.x = num;
+                        else if (k == "y") ch.y = num;
+                        else if (k == "width") ch.width = num;
+                        else if (k == "height") ch.height = num;
+                        else if (k == "xoffset") ch.xoffset = num;
+                        else if (k == "yoffset") ch.yoffset = num;
+                        else if (k == "xadvance") ch.xadvance = num;
+                    }
+                    if (hasId) data.Chars.Add(ch);
+                }
+            }
+            return data;
         }
 
         private static TMP_FontAsset FindDefaultFontAsset()
@@ -1143,7 +1467,7 @@ namespace GameUiWorkflow
         {
             if (string.IsNullOrWhiteSpace(strokeColorHex) || strokeWidthPx <= 0f) return;
             var strokeColor = ParseCssColor(strokeColorHex, Color.black);
-            float normalized = Mathf.Clamp01(strokeWidthPx / Mathf.Max(8f, tmp.fontSize * 0.5f));
+            float normalized = Mathf.Clamp(strokeWidthPx / Mathf.Max(8f, tmp.fontSize * 0.5f), 0f, 0.35f);
 
             var so = new SerializedObject(tmp);
             var customColor = so.FindProperty("customOutLineColor");
@@ -1152,6 +1476,9 @@ namespace GameUiWorkflow
             {
                 customColor.colorValue = strokeColor;
                 customWidth.floatValue = normalized;
+                var faceDilateProp = so.FindProperty("faceDilate");
+                if (faceDilateProp != null)
+                    faceDilateProp.floatValue = Mathf.Max(faceDilateProp.floatValue, normalized * 0.5f);
                 so.ApplyModifiedPropertiesWithoutUndo();
             }
             else

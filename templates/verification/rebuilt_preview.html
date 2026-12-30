@@ -481,27 +481,7 @@ textLayer.style.inset = "0";
 textLayer.style.pointerEvents = "none";
 const textElById = new Map();
 (layoutData.texts || []).forEach((t, idx) => {
-  const el = document.createElement("div");
-  el.className = "text-node";
-  el.textContent = t.text || "";
-  const tid = t.id || ("txt_" + String(idx + 1).padStart(2, "0"));
-  const tz = (t.zIndex != null && Number.isFinite(Number(t.zIndex))) ? Number(t.zIndex) : 9000;
-  el.style.zIndex = String(tz);
-  const isCentered = (t.centerX != null && t.centerY != null);
-  const px = isCentered ? t.centerX : (t.x ?? 0);
-  const py = isCentered ? t.centerY : (t.y ?? 0);
-  el.style.left = px + "px";
-  el.style.top = py + "px";
-  if (isCentered) {
-    el.style.transform = "translate(-50%, -50%)";
-  }
-  el.style.fontSize = (t.fontSize || t.font_size || 36) + "px";
-  el.style.color = t.color || t.fill || "#FFFFFF";
-  const sw = t.strokeWidth || t.stroke_width || 0;
-  if (sw > 0) {
-    el.style.webkitTextStroke = `${sw}px ${t.strokeColor || t.stroke_color || t.stroke || "#000000"}`;
-    el.style.paintOrder = "stroke fill";
-  }
+  const { tid, el } = mountTextNode(t, idx, layoutData.bitmapFonts);
   textLayer.appendChild(el);
   textElById.set(tid, el);
 });

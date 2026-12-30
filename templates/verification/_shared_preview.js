@@ -366,3 +366,83 @@ function renderHierarchySidebar(opts) {
   }
   return { firstMatched, matchedCount };
 }
+
+function mountTextNode(t, idx, bitmapFonts) {
+  const el = document.createElement("div");
+  el.className = "text-node";
+  const tid = t.id || ("txt_" + String(idx + 1).padStart(2, "0"));
+  const tz = (t.zIndex != null && Number.isFinite(Number(t.zIndex))) ? Number(t.zIndex) : 9000;
+  el.style.zIndex = String(tz);
+  const isCentered = (t.centerX != null && t.centerY != null);
+  const px = isCentered ? t.centerX : (t.x ?? 0);
+  const py = isCentered ? t.centerY : (t.y ?? 0);
+  el.style.left = px + "px";
+  el.style.top = py + "px";
+  if (isCentered) {
+    el.style.transform = "translate(-50%, -50%)";
+  }
+  const fontSize = Number(t.fontSize || t.font_size || 36);
+  const text = String(t.text || "");
+  const bf = (t.font && bitmapFonts && bitmapFonts[t.font]) ? bitmapFonts[t.font] : null;
+  if (bf && bf.chars && bf.src) {
+    const scale = fontSize / Math.max(1, Number(bf.lineHeight || 1));
+    const ls = Number(t.letterSpacing || 0);
+    const spaceCh = bf.chars["32"];
+    const defaultSpace = spaceCh ? Number(spaceCh[6]) : (Number(bf.lineHeight || fontSize) * 0.45);
+    const placements = [];
+    let cursorX = 0;
+    let minLeft = 0, minTop = 0, maxRight = 0, maxBottom = fontSize;
+    for (let i = 0; i < text.length; i++) {
+      const code = text.charCodeAt(i);
+      const trail = (i < text.length - 1) ? ls : 0;
+      if (code === 32 || !bf.chars[String(code)]) {
+        cursorX += defaultSpace * scale + trail;
+        if (cursorX > maxRight) maxRight = cursorX;
+        continue;
+      }
+      const [gx, gy, gw, gh, xoff, yoff, xadv] = bf.chars[String(code)];
+      if (gw > 0 && gh > 0) {
+        const lx = cursorX + xoff * scale;
+        const ty = yoff * scale;
+        const sw = gw * scale;
+        const sh = gh * scale;
+        placements.push({ gx, gy, sw, sh, lx, ty });
+        if (lx < minLeft) minLeft = lx;
+        if (ty < minTop) minTop = ty;
+        if (lx + sw > maxRight) maxRight = lx + sw;
+        if (ty + sh > maxBottom) maxBottom = ty + sh;
+      }
+      cursorX += xadv * scale + trail;
+      if (cursorX > maxRight) maxRight = cursorX;
+    }
+    el.style.display = "inline-block";
+    el.style.width = Math.max(1, Math.ceil(maxRight - minLeft)) + "px";
+    el.style.height = Math.max(1, Math.ceil(maxBottom - minTop)) + "px";
+    const bgW = Number(bf.scaleW || 1) * scale;
+    const bgH = Number(bf.scaleH || 1) * scale;
+    for (const p of placements) {
+      const span = document.createElement("span");
+      span.className = "bmfont-glyph";
+      span.style.position = "absolute";
+      span.style.left = (p.lx - minLeft) + "px";
+      span.style.top = (p.ty - minTop) + "px";
+      span.style.width = p.sw + "px";
+      span.style.height = p.sh + "px";
+      span.style.backgroundImage = `url("${bf.src}")`;
+      span.style.backgroundRepeat = "no-repeat";
+      span.style.backgroundPosition = `${-p.gx * scale}px ${-p.gy * scale}px`;
+      span.style.backgroundSize = `${bgW}px ${bgH}px`;
+      el.appendChild(span);
+    }
+    return { tid, el };
+  }
+  el.textContent = text;
+  el.style.fontSize = fontSize + "px";
+  el.style.color = t.color || t.fill || "#FFFFFF";
+  const sw = t.strokeWidth || t.stroke_width || 0;
+  if (sw > 0) {
+    el.style.webkitTextStroke = `${sw}px ${t.strokeColor || t.stroke_color || t.stroke || "#000000"}`;
+    el.style.paintOrder = "stroke fill";
+  }
+  return { tid, el };
+}

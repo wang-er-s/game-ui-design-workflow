@@ -15,7 +15,7 @@ description: Directly splits approved game UI pages into clean opaque background
 
 ## 6 步拆解与多页共享要点
 
-1. **Step 1（规划）**：按底到顶 `zIndex`（遵循 [naming-conventions.md](references/naming-conventions.md)）规划纯净背景、`character`、`decoration`（固定美术字）、`container`/`control`（去动态文字）与 `icon`（敏感图标独立提取）。
+1. **Step 1（规划）**：按底到顶 `zIndex`（遵循 [naming-conventions.md](references/naming-conventions.md)）规划纯净背景、`character`、`decoration`（固定美术字/整词艺术字 PNG）、`container`/`control`（去动态文字）与 `icon`（敏感图标独立提取）。文字按 3 档区分：**整词艺术字 PNG**（大标题/强装饰固定词，进 `layers[]`）、**位图艺术字**（可复用/动态拼字，英文默认一次生成完整英文字符集 `A-Z`、`a-z`、`0-9` 与常用符号 `/ ! ? . , : ; - + = % $ ( ) & # * ' " _ ~` 共 83 字形，而非仅当前文案子集；用 `scripts/build_bitmap_font.py` 打包至 `assets/fonts/<font_id>/` 输出 `.png + .fnt + .tp.json`，`texts[]` 填 `"font": "<font_id>"` 与可选 `"letterSpacing"`）、**普通文字**（`texts[]` 不填 `font`，运行时走项目自有字体）。
 2. **Step 2（两级提取）**：均匀底板无遮挡图标优先 `matte_extract.py --crop-roi` 零 AI 直抠；其余用 `--crop-pad 32 --crop-only` 裁出局部原图，优先调用内置 `image-generator`（严禁缺权限时静默降级重绘，应委派给有权限子代理）套用 [layer-bg.txt](references/regeneration-prompts/layer-bg.txt) / [layer-element.txt](references/regeneration-prompts/layer-element.txt) 执行**原位提取**（仅写通用实体词 + 位置 + 移除项）。仅出不透明图时启用 `#FF00FF` 色键 + 4 铁律（每批 3–5 张，最多重试 2 次）。
 3. **Step 3（抠图）**：`scripts/matte_extract.py`（泛洪 + 可选 `--no-holes` + 反混合去溢色 + `--pad 0` + `--min-component-area`）。
 4. **Step 4（1px 测量）**：`scripts/measure_layers.py`（`diff-bg` / `diff-container` / `match-bg` / `check-symmetry`），误差 ±1px。

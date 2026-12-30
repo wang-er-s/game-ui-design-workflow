@@ -33,6 +33,7 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from build_bitmap_font import parse_fnt, render_bitmap_text, resolve_bitmap_font
 from layout_utils import (
     compute_nine_slice_target_margins,
     is_num,
@@ -334,9 +335,57 @@ def _composite_with_shadow(
     _composite_clipped(canvas, rgba, x, y)
 
 
-def _draw_texts(canvas: Image.Image, texts: list[dict[str, Any]]) -> Image.Image:
+def _collect_bitmap_fonts(
+    project_root: Path | None,
+    texts: list[dict[str, Any]],
+    base_dir: Path,
+) -> dict[str, Any]:
+    """Resolve and serialize bitmap font metadata referenced by texts[] for HTML preview."""
+    fonts: dict[str, Any] = {}
+    if project_root is None:
+        return fonts
+    for entry in texts:
+        if not isinstance(entry, dict):
+            continue
+        font_ref = entry.get("font")
+        if not isinstance(font_ref, str) or not font_ref.strip() or font_ref in fonts:
+            continue
+        resolved = resolve_bitmap_font(project_root, font_ref)
+        if resolved is None:
+            continue
+        fnt_path, png_path = resolved
+        fnt_data = parse_fnt(fnt_path)
+        rel_src = os.path.relpath(png_path, base_dir).replace(os.sep, "/")
+        compact_chars: dict[str, list[int]] = {}
+        for cid, ch in fnt_data["chars"].items():
+            compact_chars[str(cid)] = [
+                ch["x"],
+                ch["y"],
+                ch["width"],
+                ch["height"],
+                ch["xoffset"],
+                ch["yoffset"],
+                ch["xadvance"],
+            ]
+        fonts[font_ref] = {
+            "src": rel_src,
+            "lineHeight": int(fnt_data["lineHeight"]),
+            "base": int(fnt_data["base"]),
+            "scaleW": int(fnt_data["scaleW"]),
+            "scaleH": int(fnt_data["scaleH"]),
+            "chars": compact_chars,
+        }
+    return fonts
+
+
+def _draw_texts(
+    canvas: Image.Image,
+    texts: list[dict[str, Any]],
+    project_root: Path | None = None,
+) -> Image.Image:
     out = canvas.copy()
     draw = ImageDraw.Draw(out)
+    font_cache: dict[str, tuple[dict[str, Any], Image.Image] | None] = {}
     for entry in texts:
         if not isinstance(entry, dict):
             continue
@@ -344,8 +393,33 @@ def _draw_texts(canvas: Image.Image, texts: list[dict[str, Any]]) -> Image.Image
         if not text:
             continue
         raw_fs = entry.get("fontSize") if is_num(entry.get("fontSize")) else entry.get("font_size")
-        font_size = int(round(float(raw_fs))) if is_num(raw_fs) else 36
-        font = load_font(font_size)
+        font_size = float(raw_fs) if is_num(raw_fs) else 36.0
+        font_ref = entry.get("font")
+        if isinstance(font_ref, str) and font_ref.strip() and project_root is not None:
+            if font_ref not in font_cache:
+                resolved = resolve_bitmap_font(project_root, font_ref)
+                if resolved is not None:
+                    fnt_path, png_path = resolved
+                    font_cache[font_ref] = (parse_fnt(fnt_path), Image.open(png_path).convert("RGBA"))
+                else:
+                    font_cache[font_ref] = None
+            cached = font_cache[font_ref]
+            if cached is not None:
+                fnt_data, atlas_im = cached
+                raw_ls = entry.get("letterSpacing") if is_num(entry.get("letterSpacing")) else 0.0
+                rendered = render_bitmap_text(text, fnt_data, atlas_im, font_size, letter_spacing=float(raw_ls))
+                cx_val, cy_val = entry.get("centerX"), entry.get("centerY")
+                if is_num(cx_val) and is_num(cy_val):
+                    px = int(round(float(cx_val) - rendered.width / 2.0))
+                    py = int(round(float(cy_val) - rendered.height / 2.0))
+                else:
+                    x_val, y_val = entry.get("x"), entry.get("y")
+                    px = int(round(float(x_val) if is_num(x_val) else 0.0))
+                    py = int(round(float(y_val) if is_num(y_val) else 0.0))
+                _composite_clipped(out, rendered, px, py)
+                continue
+
+        font = load_font(int(round(font_size)))
         fill = str(entry.get("color") or entry.get("fill") or "#FFFFFF")
         raw_sw = entry.get("strokeWidth") if is_num(entry.get("strokeWidth")) else entry.get("stroke_width")
         stroke_width = max(0, int(round(float(raw_sw)))) if is_num(raw_sw) else 0
@@ -970,11 +1044,15 @@ def build_overview(
         "avg_mae_with_text": round(sum(mae_wt_values) / len(mae_wt_values), 2) if mae_wt_values else None,
         "avg_psnr_with_text": round(sum(psnr_wt_values) / len(psnr_wt_values), 2) if psnr_wt_values else None,
     }
+    all_texts_for_overview: list[dict[str, Any]] = [
+        t for p in pages_payload for t in (p.get("texts") or []) if isinstance(t, dict)
+    ]
     overview_payload = {
         "schema_version": 1,
         "summary": summary,
         "pages": pages_payload,
         "shared_assets": shared_assets_payload,
+        "bitmapFonts": _collect_bitmap_fonts(project_root, all_texts_for_overview, out_parent),
     }
     out_html_path.write_text(
         _render_overview_html(overview_payload, template_path=template_path),
@@ -1193,9 +1271,9 @@ def rebuild_and_verify(
                 else:
                     _composite_clipped(rebuilt_with_text, scaled, x, y)
             else:
-                rebuilt_with_text = _draw_texts(rebuilt_with_text, [payload])
+                rebuilt_with_text = _draw_texts(rebuilt_with_text, [payload], project_root=project_root)
     else:
-        rebuilt_with_text = _draw_texts(rebuilt_no_text, texts)
+        rebuilt_with_text = _draw_texts(rebuilt_no_text, texts, project_root=project_root)
 
     no_text_path = out_dir / "rebuilt_no_text.png"
     with_text_path = out_dir / "rebuilt_with_text.png"
@@ -1239,6 +1317,7 @@ def rebuild_and_verify(
             "groups": data.get("groups") or [],
             "layers": inline_layers,
             "texts": texts,
+            "bitmapFonts": _collect_bitmap_fonts(project_root, texts, out_dir),
         },
         orig_rel_url,
         template_path=template_path,

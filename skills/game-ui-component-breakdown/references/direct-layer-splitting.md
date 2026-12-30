@@ -376,6 +376,27 @@ python3 -m zipfile -c specs/<project-id>/exports/<project-id>-delivery-v1.zip \
 
 ---
 
+## 艺术字双模式（整词艺术字 PNG + 位图艺术字 BMFont）
+
+普通动态文字（`texts[]` 不填 `font` 字段）保留在布局文本中，运行时走项目自有字体；仅对**艺术字**使用以下两种模式：
+
+1. **整词艺术字 PNG（Wordmark）**：用于大标题、弧形/3D/强装饰固定短词（如 `NO ADS`、`DELETE`、`PAUSE`、`WIN!`）。按 Step 2 原位提取为透明 PNG 并写入 `layers[]`，不再写入 `texts[]`。
+2. **位图艺术字（BMFont）**：用于跨页复用或动态拼字的艺术字（如标签、宠物名、页码数字）。英文位图字体**默认一次生成完整英文字符集**（`A-Z`、`a-z`、`0-9` 及常用符号 `/ ! ? . , : ; - + = % $ ( ) & # * ' " _ ~`，共 83 字形 + 空格），避免后续新增文案缺字返工。将角色/参考字形以纯 `#FF00FF` 底按整齐行列生成字符表后，运行：
+
+```bash
+python3 scripts/build_bitmap_font.py \
+  --font-id <font_id> \
+  --output-dir specs/<project-id>/assets/fonts/<font_id> \
+  --sheet <upper_sheet.jpg>:ABCDEFGHIJKLMNOPQRSTUVWXYZ \
+  --sheet <lower_sheet.jpg>:abcdefghijklmnopqrstuvwxyz \
+  --sheet <digit_sheet.jpg>:0123456789/ \
+  --sheet "<punct_sheet.jpg>:!?.,:;-+=%$()&#*'\"_~" \
+  --line-height 128 --padding 6 --tracking 6 \
+  --preview-out <qa_sheet.png>
+```
+
+脚本一次输出 `<font_id>.png`、`<font_id>.fnt`（AngelCode，预览器 / Cocos / Godot / Unity Editor 导入脚本直读）与 `<font_id>.tp.json`（TexturePacker JSON，Unity `TMP Sprite Importer` 直读）。在 `layout.json` 的 `texts[]` 中设置 `"font": "<font_id>"`（可选 `"letterSpacing"`），`rebuild_and_verify.py` 与离线 HTML 会自动逐字渲染；单字瑕疵可用 `--override <char>=<png>` 替换。
+
 ## 常见踩坑与避坑速查表
 
 | # | 踩坑现象 | 根本原因 | 正确解法 |

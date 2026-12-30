@@ -13,6 +13,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, TypeGuard
 
+from build_bitmap_font import parse_fnt, resolve_bitmap_font
 from layout_utils import (
     confirmed_layout,
     is_int,
@@ -1053,6 +1054,29 @@ def validate(project: Path, strict: bool, delivery: bool = False) -> Report:
         try:
             ldata = json.loads(resolved.read_text(encoding="utf-8"))
             validate_layout(project_root, ldata, layout_dir=resolved.parent)
+            for t_idx, t_entry in enumerate(ldata.get("texts") or []):
+                if not isinstance(t_entry, dict):
+                    continue
+                font_ref = t_entry.get("font")
+                if not font_ref:
+                    continue
+                if not isinstance(font_ref, str):
+                    report.error(f"{rel_label}: texts[{t_idx}].font must be a string")
+                    continue
+                resolved_font = resolve_bitmap_font(project_root, font_ref)
+                if resolved_font is None:
+                    report.error(
+                        f"{rel_label}: text {t_entry.get('id', t_idx)} references missing bitmap font {font_ref!r}"
+                    )
+                    continue
+                fnt_data = parse_fnt(resolved_font[0])
+                missing_chars = sorted(
+                    {ch for ch in str(t_entry.get("text") or "") if ch != " " and ord(ch) not in fnt_data["chars"]}
+                )
+                if missing_chars:
+                    report.warn(
+                        f"{rel_label}: text {t_entry.get('id', t_idx)} uses chars missing from bitmap font {font_ref!r}: {''.join(missing_chars)!r}"
+                    )
         except (OSError, ValueError) as error:
             report.error(f"{rel_label}: {error}")
     if delivery:

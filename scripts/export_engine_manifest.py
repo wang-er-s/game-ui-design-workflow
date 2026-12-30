@@ -11,6 +11,7 @@ from typing import Any
 import yaml
 from PIL import Image
 
+from build_bitmap_font import resolve_bitmap_font
 from layout_utils import (
     compute_anchored_rect,
     compute_nine_slice_target_margins,
@@ -221,6 +222,39 @@ def export_independent_images(
     return export_independent_v3(project, layout, engine, layout_dir=layout_dir)
 
 
+def _collect_manifest_bitmap_fonts(project_root: Path, layout: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """Collect relative .fnt/.png/.tp.json paths for bitmap fonts referenced by exported layout(s)."""
+    texts: list[dict[str, Any]] = []
+    if "pages" in layout and "layers" not in layout:
+        for entry in layout["pages"]:
+            try:
+                page_layout = load_json(project_file(project_root, entry["layout_path"]))
+            except (OSError, ValueError, KeyError):
+                continue
+            texts.extend(t for t in (page_layout.get("texts") or []) if isinstance(t, dict))
+    else:
+        texts.extend(t for t in (layout.get("texts") or []) if isinstance(t, dict))
+
+    fonts: dict[str, dict[str, str]] = {}
+    for t in texts:
+        font_ref = t.get("font")
+        if not isinstance(font_ref, str) or not font_ref.strip() or font_ref in fonts:
+            continue
+        resolved = resolve_bitmap_font(project_root, font_ref)
+        if resolved is None:
+            continue
+        fnt_path, png_path = resolved
+        entry_map: dict[str, str] = {
+            "fnt": fnt_path.resolve().relative_to(project_root).as_posix(),
+            "texture": png_path.resolve().relative_to(project_root).as_posix(),
+        }
+        tp_path = fnt_path.with_suffix(".tp.json")
+        if tp_path.is_file():
+            entry_map["tpJson"] = tp_path.resolve().relative_to(project_root).as_posix()
+        fonts[font_ref] = entry_map
+    return fonts
+
+
 def export_manifests(
     project: Path,
     atlas_contract_path: Path,
@@ -260,6 +294,7 @@ def export_manifests(
         if path.exists() and not force:
             raise FileExistsError(f"output already exists: {path}; use --force")
         path.parent.mkdir(parents=True, exist_ok=True)
+        bmp_fonts = _collect_manifest_bitmap_fonts(root, layout)
         payload = {
             "schema_version": 1,
             "engine": engine,
@@ -272,6 +307,7 @@ def export_manifests(
                     **EXPORTERS[engine](atlas),
                 }
             ),
+            **({"bitmapFonts": bmp_fonts} if bmp_fonts else {}),
             "layout": layout,
         }
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
